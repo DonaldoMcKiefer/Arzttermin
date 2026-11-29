@@ -83,9 +83,11 @@ public class PatientView extends Composite<Div> {
     private final Button createRequestButton = new Button("Suche verbindlich starten", VaadinIcon.SEARCH.create());
     private final Div costPreview = new Div();
 
+    private final Div availabilitiesContent = new Div();
     private final Div requestsContent = new Div();
     private final Div offersContent = new Div();
     private final Div bookingsContent = new Div();
+    private final Span availabilityCount = new Span();
     private final Span requestCount = new Span();
     private final Span offerCount = new Span();
     private final Span bookingCount = new Span();
@@ -166,10 +168,15 @@ public class PatientView extends Composite<Div> {
     }
 
     private Component createResultsArea() {
+        availabilitiesContent.addClassName("patient-card-list");
         requestsContent.addClassName("patient-card-list");
         offersContent.addClassName("patient-card-list");
         bookingsContent.addClassName("patient-card-list");
 
+        Div availabilities = resultSection(
+                "Passende freie Termine",
+                "Unverbindliche Vorschau für Ihre offenen Suchen – die Praxis entscheidet weiterhin, wem sie einen Termin anbietet.",
+                VaadinIcon.CALENDAR, availabilityCount, availabilitiesContent);
         Div requests = resultSection(
                 "Meine Anfragen", "Alle laufenden und abgeschlossenen Suchen.",
                 VaadinIcon.CLIPBOARD_TEXT, requestCount, requestsContent);
@@ -180,7 +187,7 @@ public class PatientView extends Composite<Div> {
                 "Buchungen & Gebühren", "Erst mit Ihrer Annahme wird die Buchung bestätigt und die Portalgebühr fällig.",
                 VaadinIcon.CHECK_CIRCLE, bookingCount, bookingsContent);
 
-        Div results = new Div(offers, bookings, requests);
+        Div results = new Div(availabilities, offers, bookings, requests);
         results.addClassName("patient-results");
         return results;
     }
@@ -391,11 +398,14 @@ public class PatientView extends Composite<Div> {
     private void refreshData() {
         try {
             List<PortalViews.PatientRequestView> requests = workflow.patientRequests();
+            List<PortalViews.PatientAvailabilityView> availabilities = workflow.patientAvailabilities();
             List<PortalViews.PatientOfferView> offers = workflow.patientOffers();
             List<PortalViews.PatientBookingView> bookings = workflow.patientBookings();
             renderRequests(requests);
+            renderAvailabilities(availabilities);
             renderOffers(offers);
             renderBookings(bookings);
+            availabilityCount.setText(Integer.toString(availabilities.size()));
             requestCount.setText(Integer.toString(requests.size()));
             long pendingOffers = offers.stream().filter(offer -> offer.status() == OfferStatus.PENDING).count();
             offerCount.setText(pendingOffers > 0 ? pendingOffers + " offen" : Integer.toString(offers.size()));
@@ -403,6 +413,73 @@ public class PatientView extends Composite<Div> {
         } catch (PortalException exception) {
             showError(exception.getMessage());
         }
+    }
+
+    private void renderAvailabilities(List<PortalViews.PatientAvailabilityView> availabilities) {
+        availabilitiesContent.removeAll();
+        if (availabilities.isEmpty()) {
+            availabilitiesContent.add(emptyState(
+                    VaadinIcon.CALENDAR, "Noch keine passenden freien Termine",
+                    "Sobald ein freier Termin vollständig zu Fachrichtung, Terminart, Abrechnung, Radius und Ihren Zeitfenstern passt, erscheint er hier."));
+            return;
+        }
+        availabilities.forEach(availability ->
+                availabilitiesContent.add(availabilityCard(availability)));
+    }
+
+    private Component availabilityCard(PortalViews.PatientAvailabilityView availability) {
+        Div card = new Div();
+        card.addClassNames("patient-data-card", "availability-card");
+
+        Div top = new Div();
+        top.addClassName("data-card-top");
+        Div title = new Div();
+        H3 practice = new H3(availability.practiceName());
+        Paragraph address = new Paragraph(availability.practiceAddress());
+        title.add(practice, address);
+        top.add(title, StatusBadge.of("Praxisangebot ausstehend", StatusBadge.Tone.INFO));
+
+        Div appointment = new Div();
+        appointment.addClassName("offer-appointment");
+        appointment.add(VaadinIcon.CALENDAR.create());
+        Div appointmentText = new Div();
+        Span date = new Span(capitalize(availability.startsAt().format(DATE_TIME)));
+        date.addClassName("offer-date");
+        Span type = new Span(availability.specialty().getLabel() + " · "
+                + availability.appointmentType().getLabel() + " · "
+                + availability.durationMinutes() + " Minuten");
+        type.addClassName("offer-type");
+        appointmentText.add(date, type);
+        appointment.add(appointmentText);
+
+        String acceptedBilling = String.join(", ", availability.acceptedBillingTypes().stream()
+                .map(BillingType::getLabel)
+                .sorted()
+                .toList());
+        Div details = new Div();
+        details.addClassName("availability-detail-grid");
+        details.add(
+                fact(VaadinIcon.MAP_MARKER, "Entfernung", String.format(GERMAN, "%.1f km", availability.distanceKm())),
+                fact(VaadinIcon.CREDIT_CARD, "Akzeptierte Abrechnung", acceptedBilling),
+                fact(VaadinIcon.CHECK_CIRCLE, "Passend für Ihre Auswahl", availability.requestedBillingType().getLabel()),
+                fact(VaadinIcon.USER, "Neupatienten", availability.acceptsNewPatients() ? "Ja" : "Nein"));
+
+        Div costs = new Div();
+        costs.addClassName("offer-costs");
+        costs.add(
+                costBox(
+                        "Portalgebühr", money(availability.portalFeeCents()),
+                        "Nur wenn Sie später ein persönliches Praxisangebot annehmen.", "portal-fee-box"),
+                costBox(
+                        "Mögliche Behandlungskosten", availability.treatmentCostInformation(),
+                        "Separat von der Praxis abgerechnet.", "treatment-cost-box"));
+
+        Paragraph note = new Paragraph(
+                "Noch keine Reservierung: Die Praxis sieht passende offene Anfragen und entscheidet selbst, wem sie diesen Termin anbietet.");
+        note.addClassName("availability-note");
+
+        card.add(top, appointment, details, costs, note);
+        return card;
     }
 
     private void renderRequests(List<PortalViews.PatientRequestView> requests) {

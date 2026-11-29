@@ -8,6 +8,8 @@ import com.kiefer.arzttermin.payment.PaymentProvider;
 import com.kiefer.arzttermin.repository.*;
 import com.kiefer.arzttermin.service.dto.ContactCommand;
 import com.kiefer.arzttermin.service.dto.PortalViews;
+import com.kiefer.arzttermin.service.dto.PracticeAppointmentCommand;
+import com.kiefer.arzttermin.service.dto.ReleaseAppointmentCommand;
 import com.kiefer.arzttermin.service.dto.SearchRequestCommand;
 import com.kiefer.arzttermin.service.dto.SlotCommand;
 import org.springframework.beans.factory.annotation.Value;
@@ -17,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.*;
 import java.time.temporal.ChronoUnit;
+import java.util.Comparator;
 import java.util.Currency;
 import java.util.List;
 import java.util.Set;
@@ -38,6 +41,7 @@ public class PortalWorkflowService {
     private final BookingRepository bookings;
     private final PortalFeeRepository fees;
     private final PracticeContactRepository contacts;
+    private final PracticeAppointmentRepository practiceAppointments;
     private final PostalCodeGeoService geoService;
     private final PracticeCalendarGateway calendarGateway;
     private final PaymentProvider paymentProvider;
@@ -54,6 +58,7 @@ public class PortalWorkflowService {
             BookingRepository bookings,
             PortalFeeRepository fees,
             PracticeContactRepository contacts,
+            PracticeAppointmentRepository practiceAppointments,
             PostalCodeGeoService geoService,
             PracticeCalendarGateway calendarGateway,
             PaymentProvider paymentProvider) {
@@ -68,6 +73,7 @@ public class PortalWorkflowService {
         this.bookings = bookings;
         this.fees = fees;
         this.contacts = contacts;
+        this.practiceAppointments = practiceAppointments;
         this.geoService = geoService;
         this.calendarGateway = calendarGateway;
         this.paymentProvider = paymentProvider;
@@ -95,6 +101,29 @@ public class PortalWorkflowService {
     public List<PortalViews.PatientRequestView> patientRequests() {
         return searchRequests.findByPatient_UsernameOrderByCreatedAtDesc(currentActor.username()).stream()
                 .map(this::toPatientRequestView).toList();
+    }
+
+    @PreAuthorize("hasRole('PATIENT')")
+    @Transactional(readOnly = true)
+    public List<PortalViews.PatientAvailabilityView> patientAvailabilities() {
+        List<SearchRequest> openRequests = searchRequests
+                .findByPatient_UsernameOrderByCreatedAtDesc(currentActor.username()).stream()
+                .filter(request -> request.getStatus() == SearchRequestStatus.OPEN)
+                .sorted(Comparator.comparing(SearchRequest::getCreatedAt)
+                        .thenComparing(SearchRequest::getId))
+                .toList();
+        List<AppointmentSlot> availableSlots = slots.findByStatusOrderByStartAtAsc(SlotStatus.AVAILABLE);
+
+        return availableSlots.stream()
+                .flatMap(slot -> openRequests.stream()
+                        .filter(request -> matches(slot, request))
+                        .findFirst()
+                        .stream()
+                        .map(request -> toPatientAvailabilityView(slot, request)))
+                .sorted(Comparator.comparing(PortalViews.PatientAvailabilityView::startsAt)
+                        .thenComparing(PortalViews.PatientAvailabilityView::practiceName)
+                        .thenComparing(PortalViews.PatientAvailabilityView::requestId))
+                .toList();
     }
 
     @PreAuthorize("hasRole('PATIENT')")
@@ -173,6 +202,99 @@ public class PortalWorkflowService {
         offer.decline(Instant.now(clock));
         slot.releaseAfterUnsuccessfulOffer();
         request.reopenAfterUnsuccessfulOffer();
+    }
+
+    @PreAuthorize("hasRole('PRACTICE')")
+    @Transactional
+    public UUID createPracticeAppointment(PracticeAppointmentCommand command) {
+        Practice practice = practices.findByUsername(currentActor.username())
+                .orElseThrow(() -> new PortalException("Für dieses Demokonto fehlt die Praxis."));
+        requireFuturePracticeAppointment(command.startsAt());
+        PracticeAppointment appointment = new PracticeAppointment(
+                practice,
+                command.patientReference(),
+                command.specialty(),
+                command.appointmentType(),
+                command.startsAt(),
+                command.durationMinutes(),
+                Instant.now(clock));
+        return practiceAppointments.saveAndFlush(appointment).getId();
+    }
+
+    @PreAuthorize("hasRole('PRACTICE')")
+    @Transactional
+    public void updatePracticeAppointment(UUID appointmentId, PracticeAppointmentCommand command) {
+        PracticeAppointment appointment = ownedPracticeAppointmentForUpdate(appointmentId);
+        if (appointment.getStatus() != PracticeAppointmentStatus.SCHEDULED) {
+            throw new PortalException("Nur geplante Bestandstermine können bearbeitet werden.");
+        }
+        requireFuturePracticeAppointment(command.startsAt());
+        appointment.update(
+                command.patientReference(),
+                command.specialty(),
+                command.appointmentType(),
+                command.startsAt(),
+                command.durationMinutes());
+    }
+
+    @PreAuthorize("hasRole('PRACTICE')")
+    @Transactional
+    public void cancelPracticeAppointment(UUID appointmentId) {
+        PracticeAppointment appointment = ownedPracticeAppointmentForUpdate(appointmentId);
+        if (appointment.getStatus() == PracticeAppointmentStatus.CANCELLED) {
+            return;
+        }
+        if (appointment.getStatus() == PracticeAppointmentStatus.RELEASED) {
+            throw new PortalException("Ein bereits freigegebener Bestandstermin kann nicht abgesagt werden.");
+        }
+        requireFuturePracticeAppointment(appointment.getStartsAt());
+        appointment.cancel();
+    }
+
+    @PreAuthorize("hasRole('PRACTICE')")
+    @Transactional
+    public UUID releasePracticeAppointment(UUID appointmentId, ReleaseAppointmentCommand command) {
+        PracticeAppointment appointment = ownedPracticeAppointmentForUpdate(appointmentId);
+        if (appointment.getStatus() == PracticeAppointmentStatus.RELEASED) {
+            AppointmentSlot releasedSlot = appointment.getReleasedSlot();
+            if (releasedSlot == null) {
+                throw new PortalException("Zum freigegebenen Bestandstermin fehlt der Terminplatz.");
+            }
+            return releasedSlot.getId();
+        }
+        if (appointment.getStatus() == PracticeAppointmentStatus.CANCELLED) {
+            throw new PortalException("Ein abgesagter Bestandstermin kann nicht mehr freigegeben werden.");
+        }
+        requireFuturePracticeAppointment(appointment.getStartsAt());
+
+        String treatmentCost = command.treatmentCostInformation().isBlank()
+                ? defaultTreatmentCostText(command.acceptedBillingTypes())
+                : command.treatmentCostInformation();
+        AppointmentSlot slot = slots.saveAndFlush(new AppointmentSlot(
+                appointment.getPractice(),
+                appointment.getSpecialty(),
+                appointment.getAppointmentType(),
+                appointment.getStartsAt(),
+                appointment.getDurationMinutes(),
+                command.acceptedBillingTypes(),
+                command.acceptsNewPatients(),
+                CalendarSource.LOCAL_DEMO,
+                "LOCAL-DEMO-STOCK-" + appointment.getId(),
+                treatmentCost));
+        appointment.markReleased(slot);
+        practiceAppointments.saveAndFlush(appointment);
+        calendarGateway.publish(new PracticeCalendarGateway.PublishSlotCommand(
+                slot.getId(), appointment.getPractice().getId(), slot.getSpecialty(), slot.getAppointmentType(),
+                slot.getStartAt(), Duration.ofMinutes(slot.getDurationMinutes())));
+        return slot.getId();
+    }
+
+    @PreAuthorize("hasRole('PRACTICE')")
+    @Transactional(readOnly = true)
+    public List<PortalViews.PracticeAppointmentView> practiceAppointments() {
+        return practiceAppointments.findByPractice_UsernameOrderByStartsAtAsc(currentActor.username()).stream()
+                .map(this::toPracticeAppointmentView)
+                .toList();
     }
 
     @PreAuthorize("hasRole('PRACTICE')")
@@ -317,6 +439,22 @@ public class PortalWorkflowService {
         }
     }
 
+    private PracticeAppointment ownedPracticeAppointmentForUpdate(UUID appointmentId) {
+        String username = currentActor.username();
+        PracticeAppointment appointment = practiceAppointments.findByIdForUpdate(appointmentId)
+                .orElseThrow(() -> new PortalException("Der Bestandstermin wurde nicht gefunden."));
+        if (!appointment.getPractice().getUsername().equals(username)) {
+            throw new PortalException("Dieser Bestandstermin gehört zu einer anderen Praxis.");
+        }
+        return appointment;
+    }
+
+    private void requireFuturePracticeAppointment(LocalDateTime startsAt) {
+        if (!startsAt.isAfter(LocalDateTime.now(clock))) {
+            throw new PortalException("Ein Bestandstermin muss in der Zukunft liegen.");
+        }
+    }
+
     private void expireLockedOffer(AppointmentOffer offer, AppointmentSlot slot,
                                    SearchRequest request, Instant now) {
         offer.expire(now);
@@ -330,6 +468,7 @@ public class PortalWorkflowService {
 
     private boolean matches(AppointmentSlot slot, SearchRequest request) {
         if (slot.getStatus() != SlotStatus.AVAILABLE || request.getStatus() != SearchRequestStatus.OPEN) return false;
+        if (!slot.getStartAt().isAfter(LocalDateTime.now(clock))) return false;
         if (slot.getSpecialty() != request.getSpecialty()
                 || slot.getAppointmentType() != request.getAppointmentType()
                 || !slot.getAcceptedBillingTypes().contains(request.getBillingType())) return false;
@@ -362,6 +501,18 @@ public class PortalWorkflowService {
                 slot.getTreatmentCostInformation(), local(offer.getExpiresAt()), offer.getStatus());
     }
 
+    private PortalViews.PatientAvailabilityView toPatientAvailabilityView(
+            AppointmentSlot slot, SearchRequest request) {
+        double distance = geoService.distanceInKilometers(
+                request.getPostalCode(), slot.getPractice().getPostalCode());
+        return new PortalViews.PatientAvailabilityView(
+                slot.getId(), request.getId(), slot.getPractice().getName(),
+                slot.getPractice().getFullAddress(), slot.getSpecialty(), slot.getAppointmentType(),
+                slot.getStartAt(), slot.getDurationMinutes(), Set.copyOf(slot.getAcceptedBillingTypes()),
+                slot.isAcceptsNewPatients(), request.getBillingType(), roundDistance(distance),
+                request.getServiceTier().getFeeCents(), slot.getTreatmentCostInformation());
+    }
+
     private PortalViews.PatientBookingView toPatientBookingView(Booking booking) {
         PortalFee fee = fees.findByBooking_Id(booking.getId())
                 .orElseThrow(() -> new PortalException("Zur Buchung fehlt die Portalgebühr."));
@@ -371,6 +522,20 @@ public class PortalWorkflowService {
                 slot.getPractice().getName(), slot.getPractice().getFullAddress(), slot.getAppointmentType(),
                 slot.getStartAt(), slot.getDurationMinutes(), booking.getStatus(), fee.getAmountCents(),
                 fee.getStatus(), fee.getProviderReference());
+    }
+
+    private PortalViews.PracticeAppointmentView toPracticeAppointmentView(PracticeAppointment appointment) {
+        AppointmentSlot releasedSlot = appointment.getReleasedSlot();
+        return new PortalViews.PracticeAppointmentView(
+                appointment.getId(),
+                appointment.getPatientReference(),
+                appointment.getSpecialty(),
+                appointment.getAppointmentType(),
+                appointment.getStartsAt(),
+                appointment.getDurationMinutes(),
+                appointment.getStatus(),
+                releasedSlot == null ? null : releasedSlot.getId(),
+                releasedSlot == null ? null : releasedSlot.getStatus());
     }
 
     private PortalViews.PracticeSlotView toPracticeSlotView(AppointmentSlot slot) {

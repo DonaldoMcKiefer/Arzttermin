@@ -137,6 +137,14 @@ public class MainLayout extends AppLayout {
             case "patient.ben" -> "Ben Demo";
             case "patient.clara" -> "Clara Demo";
             case "praxis.haut" -> "Hautarztpraxis Demo";
+            case "praxis.derma.friedrich" -> "Dermatologie Friedrichstraße";
+            case "praxis.derma.invaliden" -> "Hautzentrum Invalidenstraße";
+            case "praxis.derma.goerlitzer" -> "Dermatologie Görlitzer Park";
+            case "praxis.ortho.spreebogen" -> "Orthopädie Spreebogen";
+            case "praxis.gyn.kreuzberg" -> "Frauenarztpraxis Kreuzberg";
+            case "praxis.augen.mitte" -> "Augenärzte Mitte";
+            case "praxis.hno.prenzlauer" -> "HNO Prenzlauer Tor";
+            case "praxis.hausarzt.friedrich" -> "Hausarztzentrum Friedrichstraße";
             case "portal.mia" -> "Mia vom Portalteam";
             default -> username;
         };

@@ -29,6 +29,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
@@ -40,7 +41,7 @@ import java.util.Set;
         matchIfMissing = true)
 public class DemoDataInitializer implements ApplicationRunner {
 
-    private static final String PRACTICE_USERNAME = "praxis.haut";
+    private static final String PRIMARY_PRACTICE_USERNAME = "praxis.haut";
 
     private final Clock clock;
     private final PatientProfileRepository patientProfiles;
@@ -73,16 +74,14 @@ public class DemoDataInitializer implements ApplicationRunner {
         LocalDate tomorrow = LocalDate.now(clock).plusDays(1);
         Instant now = Instant.now(clock);
 
-        Practice practice = practices.findByUsername(PRACTICE_USERNAME)
-                .orElseGet(() -> practices.save(new Practice(
-                        PRACTICE_USERNAME,
-                        "Hautarztpraxis am Rosenthaler Platz",
-                        "Brunnenstraße 12",
-                        "10119",
-                        "Berlin",
-                        "+49 30 555 0100",
-                        52.5295,
-                        13.4077)));
+        for (PracticeSeed seed : practiceSeeds()) {
+            Practice practice = ensurePractice(seed);
+            List<AppointmentSlot> existingSlots = new ArrayList<>(appointmentSlots
+                    .findByPractice_UsernameOrderByStartAtDesc(practice.getUsername()));
+            for (SlotSeed slot : seed.slots()) {
+                ensureSlot(practice, existingSlots, LocalDateTime.of(tomorrow, slot.time()), slot);
+            }
+        }
 
         PatientProfile anna = patient("patient.anna", "Anna Demo", "10117", "Berlin", 52.5163, 13.3889);
         PatientProfile ben = patient("patient.ben", "Ben Demo", "10115", "Berlin", 52.5324, 13.3848);
@@ -102,23 +101,14 @@ public class DemoDataInitializer implements ApplicationRunner {
                 clara, BillingType.SELF_PAY, ServiceTier.AUTOMATIC_5, null,
                 daytime, now.minus(Duration.ofMinutes(30)));
 
-        List<AppointmentSlot> existingSlots = appointmentSlots
-                .findByPractice_UsernameOrderByStartAtDesc(PRACTICE_USERNAME);
-
-        ensureSlot(
-                practice,
-                existingSlots,
-                LocalDateTime.of(tomorrow, LocalTime.of(10, 30)),
-                Set.of(BillingType.STATUTORY),
-                "Kassenleistung; keine privaten Behandlungskosten");
-        ensureSlot(
-                practice,
-                existingSlots,
-                LocalDateTime.of(tomorrow, LocalTime.of(14, 30)),
-                Set.of(BillingType.SELF_PAY),
-                "Selbstzahlerleistung nach GOÄ; voraussichtlich 45–70 €");
-
         republishLocalCalendar();
+    }
+
+    private Practice ensurePractice(PracticeSeed seed) {
+        return practices.findByUsername(seed.username())
+                .orElseGet(() -> practices.save(new Practice(
+                        seed.username(), seed.name(), seed.street(), seed.postalCode(), "Berlin",
+                        seed.phone(), seed.latitude(), seed.longitude())));
     }
 
     private PatientProfile patient(String username, String displayName, String postalCode, String city,
@@ -171,33 +161,40 @@ public class DemoDataInitializer implements ApplicationRunner {
             Practice practice,
             List<AppointmentSlot> existingSlots,
             LocalDateTime startsAt,
-            Set<BillingType> billingTypes,
-            String treatmentCostInformation) {
+            SlotSeed seed) {
+        String externalReference = "LOCAL-DEMO-" + practice.getUsername() + "-"
+                + startsAt.toLocalDate() + "-" + startsAt.toLocalTime() + "-"
+                + seed.appointmentType().name();
         boolean alreadyExists = existingSlots.stream()
-                .anyMatch(slot -> slot.getStartAt().equals(startsAt)
-                        && slot.getAppointmentType() == AppointmentType.SKIN_CANCER_SCREENING
-                        && slot.getAcceptedBillingTypes().equals(billingTypes));
+                .anyMatch(slot -> slot.getExternalCalendarReference().equals(externalReference)
+                        || slot.getStartAt().equals(startsAt)
+                        && slot.getSpecialty() == seed.specialty()
+                        && slot.getAppointmentType() == seed.appointmentType()
+                        && slot.getDurationMinutes() == seed.durationMinutes()
+                        && slot.getAcceptedBillingTypes().equals(seed.billingTypes())
+                        && slot.isAcceptsNewPatients() == seed.acceptsNewPatients());
         if (alreadyExists) {
             return;
         }
 
         AppointmentSlot slot = new AppointmentSlot(
                 practice,
-                Specialty.DERMATOLOGY,
-                AppointmentType.SKIN_CANCER_SCREENING,
+                seed.specialty(),
+                seed.appointmentType(),
                 startsAt,
-                20,
-                billingTypes,
-                true,
+                seed.durationMinutes(),
+                seed.billingTypes(),
+                seed.acceptsNewPatients(),
                 CalendarSource.LOCAL_DEMO,
-                "LOCAL-DEMO-" + startsAt.toLocalDate() + "-" + startsAt.toLocalTime(),
-                treatmentCostInformation,
+                externalReference,
+                seed.treatmentCostInformation(),
                 Instant.now(clock));
-        appointmentSlots.saveAndFlush(slot);
+        existingSlots.add(appointmentSlots.saveAndFlush(slot));
     }
 
     private void republishLocalCalendar() {
-        appointmentSlots.findByPractice_UsernameOrderByStartAtDesc(PRACTICE_USERNAME).stream()
+        appointmentSlots.findAll().stream()
+                .filter(slot -> slot.getCalendarSource() == CalendarSource.LOCAL_DEMO)
                 .filter(slot -> slot.getStatus() != SlotStatus.CANCELLED)
                 .forEach(slot -> {
                     calendarGateway.publish(new PracticeCalendarGateway.PublishSlotCommand(
@@ -213,5 +210,131 @@ public class DemoDataInitializer implements ApplicationRunner {
                                 .ifPresent(booking -> calendarGateway.markBooked(slot.getId(), booking.getId()));
                     }
                 });
+    }
+
+    private List<PracticeSeed> practiceSeeds() {
+        Set<BillingType> allBillingTypes = Set.of(
+                BillingType.STATUTORY, BillingType.PRIVATE, BillingType.SELF_PAY);
+        return List.of(
+                new PracticeSeed(
+                        PRIMARY_PRACTICE_USERNAME,
+                        "Hautarztpraxis am Rosenthaler Platz",
+                        "Brunnenstraße 12", "10119", "+49 30 555 0100", 52.5295, 13.4077,
+                        List.of(
+                                new SlotSeed(Specialty.DERMATOLOGY, AppointmentType.SKIN_CANCER_SCREENING,
+                                        LocalTime.of(10, 30), 20, Set.of(BillingType.STATUTORY), true,
+                                        "Kassenleistung; keine privaten Behandlungskosten"),
+                                new SlotSeed(Specialty.DERMATOLOGY, AppointmentType.SKIN_CANCER_SCREENING,
+                                        LocalTime.of(14, 30), 20, Set.of(BillingType.SELF_PAY), true,
+                                        "Selbstzahlerleistung nach GOÄ; voraussichtlich 45–70 €"))),
+                new PracticeSeed(
+                        "praxis.derma.friedrich",
+                        "Dermatologie Friedrichstraße Demo",
+                        "Friedrichstraße 88", "10117", "+49 30 555 0101", 52.5163, 13.3889,
+                        List.of(new SlotSeed(
+                                Specialty.DERMATOLOGY, AppointmentType.SKIN_CANCER_SCREENING,
+                                LocalTime.of(9, 0), 25,
+                                Set.of(BillingType.STATUTORY, BillingType.PRIVATE), true,
+                                "Kassen- oder Privatleistung; mögliche Zusatzleistungen werden separat erläutert."))),
+                new PracticeSeed(
+                        "praxis.derma.invaliden",
+                        "Hautzentrum Invalidenstraße Demo",
+                        "Invalidenstraße 52", "10115", "+49 30 555 0102", 52.5324, 13.3848,
+                        List.of(new SlotSeed(
+                                Specialty.DERMATOLOGY, AppointmentType.SKIN_CANCER_SCREENING,
+                                LocalTime.of(11, 45), 20,
+                                Set.of(BillingType.STATUTORY, BillingType.SELF_PAY), true,
+                                "Kassenleistung oder Selbstzahlung nach GOÄ; Selbstzahler voraussichtlich 55–85 €."))),
+                new PracticeSeed(
+                        "praxis.derma.goerlitzer",
+                        "Dermatologie Görlitzer Park Demo",
+                        "Skalitzer Straße 104", "10999", "+49 30 555 0103", 52.4997, 13.4311,
+                        List.of(new SlotSeed(
+                                Specialty.DERMATOLOGY, AppointmentType.SKIN_CANCER_SCREENING,
+                                LocalTime.of(13, 15), 25, allBillingTypes, true,
+                                "Abrechnung je nach Auswahl; Selbstzahler voraussichtlich 60–95 €."))),
+                new PracticeSeed(
+                        "praxis.ortho.spreebogen",
+                        "Orthopädie Spreebogen Demo",
+                        "Reichstagufer 16", "10117", "+49 30 555 0200", 52.5163, 13.3889,
+                        List.of(
+                                new SlotSeed(Specialty.ORTHOPEDICS, AppointmentType.CONSULTATION,
+                                        LocalTime.of(8, 30), 30, allBillingTypes, true,
+                                        "Kassenleistung, Privatabrechnung oder Selbstzahlung nach GOÄ."),
+                                new SlotSeed(Specialty.ORTHOPEDICS, AppointmentType.ACUTE,
+                                        LocalTime.of(15, 0), 20,
+                                        Set.of(BillingType.STATUTORY, BillingType.PRIVATE), true,
+                                        "Kassen- oder Privatleistung; mögliche Zusatzleistungen separat."))),
+                new PracticeSeed(
+                        "praxis.gyn.kreuzberg",
+                        "Frauenarztpraxis Kreuzberg Demo",
+                        "Oranienstraße 121", "10999", "+49 30 555 0300", 52.4997, 13.4311,
+                        List.of(
+                                new SlotSeed(Specialty.GYNECOLOGY, AppointmentType.CHECKUP,
+                                        LocalTime.of(9, 45), 30,
+                                        Set.of(BillingType.STATUTORY, BillingType.PRIVATE), true,
+                                        "Vorsorge im Leistungsumfang der gewählten Abrechnung; Zusatzleistungen separat."),
+                                new SlotSeed(Specialty.GYNECOLOGY, AppointmentType.CONSULTATION,
+                                        LocalTime.of(14, 0), 25,
+                                        Set.of(BillingType.PRIVATE, BillingType.SELF_PAY), true,
+                                        "Private oder Selbstzahlerleistung nach GOÄ; voraussichtlich 45–90 €."))),
+                new PracticeSeed(
+                        "praxis.augen.mitte",
+                        "Augenärzte Mitte Demo",
+                        "Chausseestraße 41", "10115", "+49 30 555 0400", 52.5324, 13.3848,
+                        List.of(
+                                new SlotSeed(Specialty.OPHTHALMOLOGY, AppointmentType.CHECKUP,
+                                        LocalTime.of(10, 15), 25, allBillingTypes, true,
+                                        "Abrechnung nach gewählter Terminart; Selbstzahler nach GOÄ."),
+                                new SlotSeed(Specialty.OPHTHALMOLOGY, AppointmentType.ACUTE,
+                                        LocalTime.of(15, 10), 20,
+                                        Set.of(BillingType.STATUTORY, BillingType.PRIVATE), true,
+                                        "Kassen- oder Privatleistung; Diagnostik nach medizinischer Notwendigkeit."))),
+                new PracticeSeed(
+                        "praxis.hno.prenzlauer",
+                        "HNO Prenzlauer Tor Demo",
+                        "Torstraße 144", "10119", "+49 30 555 0500", 52.5295, 13.4077,
+                        List.of(
+                                new SlotSeed(Specialty.ENT, AppointmentType.CONSULTATION,
+                                        LocalTime.of(8, 45), 20, allBillingTypes, true,
+                                        "Abrechnung passend zur Auswahl; Selbstzahler nach GOÄ."),
+                                new SlotSeed(Specialty.ENT, AppointmentType.ACUTE,
+                                        LocalTime.of(12, 30), 20,
+                                        Set.of(BillingType.STATUTORY, BillingType.PRIVATE), true,
+                                        "Kassen- oder Privatleistung; Zusatzdiagnostik separat."))),
+                new PracticeSeed(
+                        "praxis.hausarzt.friedrich",
+                        "Hausarztzentrum Friedrichstraße Demo",
+                        "Friedrichstraße 62", "10117", "+49 30 555 0600", 52.5163, 13.3889,
+                        List.of(
+                                new SlotSeed(Specialty.GENERAL_MEDICINE, AppointmentType.ACUTE,
+                                        LocalTime.of(9, 30), 15, allBillingTypes, true,
+                                        "Abrechnung passend zur Auswahl; Selbstzahler nach GOÄ."),
+                                new SlotSeed(Specialty.GENERAL_MEDICINE, AppointmentType.CHECKUP,
+                                        LocalTime.of(14, 45), 30,
+                                        Set.of(BillingType.STATUTORY, BillingType.PRIVATE), true,
+                                        "Kassen- oder Privatvorsorge; optionale Zusatzleistungen separat.")))
+        );
+    }
+
+    private record PracticeSeed(
+            String username,
+            String name,
+            String street,
+            String postalCode,
+            String phone,
+            double latitude,
+            double longitude,
+            List<SlotSeed> slots) {
+    }
+
+    private record SlotSeed(
+            Specialty specialty,
+            AppointmentType appointmentType,
+            LocalTime time,
+            int durationMinutes,
+            Set<BillingType> billingTypes,
+            boolean acceptsNewPatients,
+            String treatmentCostInformation) {
     }
 }

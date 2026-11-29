@@ -20,6 +20,14 @@ public final class PortalViews {
             SearchRequestStatus status, LocalDateTime createdAt) {
     }
 
+    public record PatientAvailabilityView(
+            UUID slotId, UUID requestId, String practiceName, String practiceAddress,
+            Specialty specialty, AppointmentType appointmentType, LocalDateTime startsAt,
+            int durationMinutes, Set<BillingType> acceptedBillingTypes, boolean acceptsNewPatients,
+            BillingType requestedBillingType, double distanceKm, int portalFeeCents,
+            String treatmentCostInformation) {
+    }
+
     public record PatientOfferView(
             UUID id, UUID requestId, String practiceName, String practiceAddress,
             Specialty specialty, AppointmentType appointmentType, LocalDateTime startsAt, int durationMinutes,
@@ -38,6 +46,12 @@ public final class PortalViews {
             int durationMinutes, Set<BillingType> acceptedBillingTypes, boolean acceptsNewPatients,
             String treatmentCostInformation, SlotStatus status, String calendarSourceLabel,
             UUID activeOfferId, OfferStatus activeOfferStatus, UUID bookingId, BookingStatus bookingStatus) {
+    }
+
+    public record PracticeAppointmentView(
+            UUID id, String patientReference, Specialty specialty, AppointmentType appointmentType,
+            LocalDateTime startsAt, int durationMinutes, PracticeAppointmentStatus status,
+            UUID releasedSlotId, SlotStatus releasedSlotStatus) {
     }
 
     /** Intentionally contains neither service tier nor portal fee. */

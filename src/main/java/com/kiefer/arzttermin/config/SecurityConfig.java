@@ -43,6 +43,14 @@ public class SecurityConfig {
                 User.withUsername("patient.ben").password(password).roles("PATIENT").build(),
                 User.withUsername("patient.clara").password(password).roles("PATIENT").build(),
                 User.withUsername("praxis.haut").password(password).roles("PRACTICE").build(),
+                User.withUsername("praxis.derma.friedrich").password(password).roles("PRACTICE").build(),
+                User.withUsername("praxis.derma.invaliden").password(password).roles("PRACTICE").build(),
+                User.withUsername("praxis.derma.goerlitzer").password(password).roles("PRACTICE").build(),
+                User.withUsername("praxis.ortho.spreebogen").password(password).roles("PRACTICE").build(),
+                User.withUsername("praxis.gyn.kreuzberg").password(password).roles("PRACTICE").build(),
+                User.withUsername("praxis.augen.mitte").password(password).roles("PRACTICE").build(),
+                User.withUsername("praxis.hno.prenzlauer").password(password).roles("PRACTICE").build(),
+                User.withUsername("praxis.hausarzt.friedrich").password(password).roles("PRACTICE").build(),
                 User.withUsername("portal.mia").password(password).roles("STAFF").build()
         );
     }

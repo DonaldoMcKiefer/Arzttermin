@@ -34,6 +34,16 @@ Beim ersten Start werden ein Hautkrebs-Screening **morgen 10:30** sowie passende
 
 ## Ablauf selbst testen
 
+### Bestandstermine und Ausfälle
+
+1. Als `praxis.haut` anmelden und die Praxisansicht öffnen.
+2. Unter **Bestandstermine** einen bereits vereinbarten Termin mit einem internen Patientenkürzel anlegen.
+3. Den Termin öffnen und bei Bedarf bearbeiten oder als abgesagt markieren.
+4. Alternativ **Ausfall als freien Termin freigeben** wählen und Abrechnungsarten sowie Neupatientenregel festlegen.
+5. Der Ausfall erscheint danach unveränderlich mit Status **Freigegeben**; der erzeugte freie Termin lässt sich direkt öffnen und über den bestehenden Vergabeprozess anbieten.
+
+Bestandstermine und freigegebene Portal-Termine bleiben fachlich getrennt. Es werden keine medizinischen Notizen gespeichert, und die lokale Demo synchronisiert weiterhin keine echte Praxissoftware.
+
 ### Angebot und Buchung
 
 1. Als `praxis.haut` anmelden und die Praxisansicht öffnen.

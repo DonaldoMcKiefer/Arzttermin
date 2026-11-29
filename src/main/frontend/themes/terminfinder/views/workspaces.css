@@ -23,6 +23,27 @@
     min-height: 2.8rem;
 }
 
+.panel-heading {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1.25rem;
+    margin-bottom: 1rem;
+}
+
+.panel-heading h2,
+.panel-heading p {
+    margin-top: 0;
+}
+
+.panel-heading p {
+    margin-bottom: 0;
+}
+
+.panel-heading > vaadin-button {
+    flex: 0 0 auto;
+}
+
 .notice-card {
     display: flex;
     align-items: flex-start;
@@ -148,6 +169,20 @@
     margin-top: 0.4rem;
 }
 
+.detail-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.65rem;
+    padding-top: 0.25rem;
+}
+
+.dialog-intro {
+    margin: 0 0 0.75rem;
+    color: #536d6a;
+    line-height: 1.55;
+}
+
 .empty-state {
     display: flex;
     align-items: flex-start;
@@ -252,6 +287,16 @@
     .workspace-header > vaadin-button {
         width: 100%;
         margin-top: 0;
+    }
+
+    .panel-heading {
+        align-items: stretch;
+        flex-direction: column;
+    }
+
+    .panel-heading > vaadin-button,
+    .detail-actions > vaadin-button {
+        width: 100%;
     }
 
     .metadata-grid,

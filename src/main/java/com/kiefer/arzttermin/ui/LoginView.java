@@ -103,6 +103,14 @@ public class LoginView extends Composite<Div> implements BeforeEnterObserver {
                 new DemoAccount("Patient · persönlich", "patient.ben"),
                 new DemoAccount("Patientin · weiterer Fall", "patient.clara"),
                 new DemoAccount("Hautarztpraxis", "praxis.haut"),
+                new DemoAccount("Dermatologie Friedrichstraße", "praxis.derma.friedrich"),
+                new DemoAccount("Hautzentrum Invalidenstraße", "praxis.derma.invaliden"),
+                new DemoAccount("Dermatologie Görlitzer Park", "praxis.derma.goerlitzer"),
+                new DemoAccount("Orthopädie Spreebogen", "praxis.ortho.spreebogen"),
+                new DemoAccount("Frauenarztpraxis Kreuzberg", "praxis.gyn.kreuzberg"),
+                new DemoAccount("Augenärzte Mitte", "praxis.augen.mitte"),
+                new DemoAccount("HNO Prenzlauer Tor", "praxis.hno.prenzlauer"),
+                new DemoAccount("Hausarztzentrum Friedrichstraße", "praxis.hausarzt.friedrich"),
                 new DemoAccount("Portalteam", "portal.mia")
         ).forEach(account -> wrapper.add(createAccountRow(account)));
         return wrapper;

@@ -1,6 +1,7 @@
 package com.kiefer.arzttermin;
 
 import com.kiefer.arzttermin.calendar.PracticeCalendarGateway;
+import com.kiefer.arzttermin.demo.DemoDataInitializer;
 import com.kiefer.arzttermin.domain.AppointmentOffer;
 import com.kiefer.arzttermin.domain.AppointmentSlot;
 import com.kiefer.arzttermin.domain.AppointmentType;
@@ -13,6 +14,7 @@ import com.kiefer.arzttermin.domain.OfferStatus;
 import com.kiefer.arzttermin.domain.PatientProfile;
 import com.kiefer.arzttermin.domain.PortalFee;
 import com.kiefer.arzttermin.domain.Practice;
+import com.kiefer.arzttermin.domain.PracticeAppointmentStatus;
 import com.kiefer.arzttermin.domain.SearchRequest;
 import com.kiefer.arzttermin.domain.SearchRequestStatus;
 import com.kiefer.arzttermin.domain.ServiceTier;
@@ -28,11 +30,14 @@ import com.kiefer.arzttermin.repository.SearchRequestRepository;
 import com.kiefer.arzttermin.service.OfferExpiryService;
 import com.kiefer.arzttermin.service.PortalWorkflowService;
 import com.kiefer.arzttermin.service.PortalException;
+import com.kiefer.arzttermin.service.dto.PracticeAppointmentCommand;
 import com.kiefer.arzttermin.service.dto.PortalViews;
+import com.kiefer.arzttermin.service.dto.ReleaseAppointmentCommand;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -41,6 +46,7 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.transaction.annotation.Transactional;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -128,6 +134,7 @@ class PortalWorkflowAcceptanceTest {
                     appointment_offer,
                     appointment_slot_billing,
                     appointment_slot,
+                    practice_appointment,
                     search_request_window,
                     search_request,
                     patient_profile,
@@ -234,6 +241,285 @@ class PortalWorkflowAcceptanceTest {
                 .extracting(PortalViews.PracticeMatchView::requestId)
                 .containsExactly(selfPay.getId())
                 .doesNotContain(statutory.getId());
+    }
+
+    @Test
+    void practiceCanCreateListAndUpdateItsOwnScheduledAppointments() {
+        savePractice();
+        savePractice("praxis.fremd", "Fremde Praxis", "10999");
+        LocalDateTime originalStart = tomorrowAtTenThirty();
+        PracticeAppointmentCommand original = practiceAppointmentCommand(
+                "PAT-4711", AppointmentType.SKIN_CANCER_SCREENING, originalStart, 20);
+        PracticeAppointmentCommand foreign = practiceAppointmentCommand(
+                "FREMD-1", AppointmentType.CONSULTATION, originalStart.plusHours(1), 30);
+
+        UUID appointmentId = asPractice(() -> workflow.createPracticeAppointment(original));
+        runAs("praxis.fremd", "PRACTICE", () -> workflow.createPracticeAppointment(foreign));
+
+        assertThat(asPractice(workflow::practiceAppointments))
+                .singleElement()
+                .satisfies(appointment -> {
+                    assertThat(appointment.id()).isEqualTo(appointmentId);
+                    assertThat(appointment.patientReference()).isEqualTo("PAT-4711");
+                    assertThat(appointment.specialty()).isEqualTo(Specialty.DERMATOLOGY);
+                    assertThat(appointment.appointmentType()).isEqualTo(AppointmentType.SKIN_CANCER_SCREENING);
+                    assertThat(appointment.startsAt()).isEqualTo(originalStart);
+                    assertThat(appointment.durationMinutes()).isEqualTo(20);
+                    assertThat(appointment.status()).isEqualTo(PracticeAppointmentStatus.SCHEDULED);
+                    assertThat(appointment.releasedSlotId()).isNull();
+                    assertThat(appointment.releasedSlotStatus()).isNull();
+                });
+
+        LocalDateTime updatedStart = originalStart.plusDays(1).withHour(9).withMinute(15);
+        PracticeAppointmentCommand updated = new PracticeAppointmentCommand(
+                "PAT-4711-KORRIGIERT", Specialty.ORTHOPEDICS,
+                AppointmentType.CONSULTATION, updatedStart, 35);
+        asPractice(() -> {
+            workflow.updatePracticeAppointment(appointmentId, updated);
+            return null;
+        });
+
+        assertThat(asPractice(workflow::practiceAppointments))
+                .singleElement()
+                .satisfies(appointment -> {
+                    assertThat(appointment.id()).isEqualTo(appointmentId);
+                    assertThat(appointment.patientReference()).isEqualTo("PAT-4711-KORRIGIERT");
+                    assertThat(appointment.specialty()).isEqualTo(Specialty.ORTHOPEDICS);
+                    assertThat(appointment.appointmentType()).isEqualTo(AppointmentType.CONSULTATION);
+                    assertThat(appointment.startsAt()).isEqualTo(updatedStart);
+                    assertThat(appointment.durationMinutes()).isEqualTo(35);
+                    assertThat(appointment.status()).isEqualTo(PracticeAppointmentStatus.SCHEDULED);
+                });
+    }
+
+    @Test
+    void practiceCanCancelItsOwnScheduledAppointment() {
+        savePractice();
+        UUID appointmentId = asPractice(() -> workflow.createPracticeAppointment(
+                practiceAppointmentCommand("PAT-ABSAGE", AppointmentType.CONSULTATION,
+                        tomorrowAtTenThirty(), 30)));
+
+        asPractice(() -> {
+            workflow.cancelPracticeAppointment(appointmentId);
+            return null;
+        });
+
+        ReleaseAppointmentCommand release = new ReleaseAppointmentCommand(
+                Set.of(BillingType.STATUTORY), true, "Kassenleistung");
+        assertThatThrownBy(() -> asPractice(
+                () -> workflow.releasePracticeAppointment(appointmentId, release)))
+                .isInstanceOf(PortalException.class);
+
+        assertThat(asPractice(workflow::practiceAppointments))
+                .singleElement()
+                .satisfies(appointment -> {
+                    assertThat(appointment.id()).isEqualTo(appointmentId);
+                    assertThat(appointment.status()).isEqualTo(PracticeAppointmentStatus.CANCELLED);
+                    assertThat(appointment.releasedSlotId()).isNull();
+                });
+        assertThat(slots.count()).isZero();
+    }
+
+    @Test
+    void releasingScheduledAppointmentIsIdempotentAndCreatesExactlyOneAvailableSlot() {
+        savePractice();
+        LocalDateTime startsAt = tomorrowAtTenThirty();
+        UUID appointmentId = asPractice(() -> workflow.createPracticeAppointment(
+                practiceAppointmentCommand("PAT-FREIGABE", AppointmentType.SKIN_CANCER_SCREENING,
+                        startsAt, 25)));
+        ReleaseAppointmentCommand release = new ReleaseAppointmentCommand(
+                Set.of(BillingType.STATUTORY, BillingType.PRIVATE),
+                false,
+                "Kassen- oder Privatleistung; Zusatzleistungen separat.");
+
+        UUID firstSlotId = asPractice(() -> workflow.releasePracticeAppointment(appointmentId, release));
+        UUID secondSlotId = asPractice(() -> workflow.releasePracticeAppointment(appointmentId, release));
+
+        assertThat(secondSlotId).isEqualTo(firstSlotId);
+        assertThat(slots.count()).isEqualTo(1);
+        PortalViews.PracticeSlotView releasedSlot = asPractice(workflow::practiceSlots).stream()
+                .filter(slot -> slot.id().equals(firstSlotId))
+                .findFirst()
+                .orElseThrow();
+        assertThat(releasedSlot.status()).isEqualTo(SlotStatus.AVAILABLE);
+        assertThat(releasedSlot.specialty()).isEqualTo(Specialty.DERMATOLOGY);
+        assertThat(releasedSlot.appointmentType()).isEqualTo(AppointmentType.SKIN_CANCER_SCREENING);
+        assertThat(releasedSlot.startsAt()).isEqualTo(startsAt);
+        assertThat(releasedSlot.durationMinutes()).isEqualTo(25);
+        assertThat(releasedSlot.acceptedBillingTypes())
+                .containsExactlyInAnyOrder(BillingType.STATUTORY, BillingType.PRIVATE);
+        assertThat(releasedSlot.acceptsNewPatients()).isFalse();
+        assertThat(releasedSlot.treatmentCostInformation())
+                .isEqualTo("Kassen- oder Privatleistung; Zusatzleistungen separat.");
+        assertThat(calendarGateway.findBySlotId(firstSlotId).orElseThrow().status())
+                .isEqualTo(PracticeCalendarGateway.EntryStatus.PUBLISHED);
+        assertThat(asPractice(workflow::practiceAppointments))
+                .singleElement()
+                .satisfies(appointment -> {
+                    assertThat(appointment.status()).isEqualTo(PracticeAppointmentStatus.RELEASED);
+                    assertThat(appointment.releasedSlotId()).isEqualTo(firstSlotId);
+                    assertThat(appointment.releasedSlotStatus()).isEqualTo(SlotStatus.AVAILABLE);
+                });
+    }
+
+    @Test
+    void anotherPracticeCannotUpdateCancelOrReleaseForeignAppointment() {
+        savePractice();
+        savePractice("praxis.fremd", "Fremde Praxis", "10999");
+        PracticeAppointmentCommand original = practiceAppointmentCommand(
+                "PAT-EIGEN", AppointmentType.CONSULTATION, tomorrowAtTenThirty(), 30);
+        UUID appointmentId = asPractice(() -> workflow.createPracticeAppointment(original));
+        PracticeAppointmentCommand changed = practiceAppointmentCommand(
+                "PAT-FREMDZUGRIFF", AppointmentType.ACUTE,
+                tomorrowAtTenThirty().plusHours(1), 15);
+        ReleaseAppointmentCommand release = new ReleaseAppointmentCommand(
+                Set.of(BillingType.STATUTORY), true, "Kassenleistung");
+
+        assertThatThrownBy(() -> runAs("praxis.fremd", "PRACTICE", () -> {
+            workflow.updatePracticeAppointment(appointmentId, changed);
+            return null;
+        })).isInstanceOf(PortalException.class);
+        assertThatThrownBy(() -> runAs("praxis.fremd", "PRACTICE", () -> {
+            workflow.cancelPracticeAppointment(appointmentId);
+            return null;
+        })).isInstanceOf(PortalException.class);
+        assertThatThrownBy(() -> runAs("praxis.fremd", "PRACTICE",
+                () -> workflow.releasePracticeAppointment(appointmentId, release)))
+                .isInstanceOf(PortalException.class);
+
+        assertThat(asPractice(workflow::practiceAppointments))
+                .singleElement()
+                .satisfies(appointment -> {
+                    assertThat(appointment.patientReference()).isEqualTo("PAT-EIGEN");
+                    assertThat(appointment.status()).isEqualTo(PracticeAppointmentStatus.SCHEDULED);
+                    assertThat(appointment.releasedSlotId()).isNull();
+                });
+        assertThat(slots.count()).isZero();
+    }
+
+    @Test
+    void releasedAppointmentCannotBeEdited() {
+        savePractice();
+        UUID appointmentId = asPractice(() -> workflow.createPracticeAppointment(
+                practiceAppointmentCommand("PAT-FIX", AppointmentType.CONSULTATION,
+                        tomorrowAtTenThirty(), 30)));
+        UUID releasedSlotId = asPractice(() -> workflow.releasePracticeAppointment(
+                appointmentId,
+                new ReleaseAppointmentCommand(Set.of(BillingType.STATUTORY), true, "Kassenleistung")));
+        PracticeAppointmentCommand changed = practiceAppointmentCommand(
+                "PAT-GEAENDERT", AppointmentType.ACUTE,
+                tomorrowAtTenThirty().plusHours(1), 15);
+
+        assertThatThrownBy(() -> asPractice(() -> {
+            workflow.updatePracticeAppointment(appointmentId, changed);
+            return null;
+        })).isInstanceOf(PortalException.class);
+
+        assertThat(asPractice(workflow::practiceAppointments))
+                .singleElement()
+                .satisfies(appointment -> {
+                    assertThat(appointment.patientReference()).isEqualTo("PAT-FIX");
+                    assertThat(appointment.status()).isEqualTo(PracticeAppointmentStatus.RELEASED);
+                    assertThat(appointment.releasedSlotId()).isEqualTo(releasedSlotId);
+                });
+        assertThat(slots.count()).isEqualTo(1);
+    }
+
+    @Test
+    void patientRoleIsDeniedAtPracticeAppointmentServiceBoundary() {
+        PracticeAppointmentCommand command = practiceAppointmentCommand(
+                "PAT-VERBOTEN", AppointmentType.CONSULTATION, tomorrowAtTenThirty(), 30);
+
+        assertThatThrownBy(() -> asPatient(ANNA, () -> workflow.createPracticeAppointment(command)))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> asPatient(ANNA, workflow::practiceAppointments))
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    void patientSeesMatchingFreeSlotsFromSeveralPracticesInChronologicalOrder() {
+        LocalDateTime startsAt = tomorrowAtTenThirty();
+        PatientProfile anna = savePatient(ANNA, "Anna Alt", "10115");
+        SearchRequest request = saveRequest(
+                anna, startsAt, BillingType.STATUTORY, ServiceTier.AUTOMATIC_5,
+                null, Instant.now(clock).minusSeconds(120));
+        saveRequest(
+                anna, startsAt, BillingType.STATUTORY, ServiceTier.PERSONAL_25,
+                startsAt.toLocalDate(), Instant.now(clock).minusSeconds(60));
+
+        Practice earlyPractice = savePractice(
+                "praxis.derma.frueh", "Dermatologie Früh Demo", "10115");
+        Practice middlePractice = savePractice(
+                "praxis.derma.mitte", "Dermatologie Mitte Demo", "10117");
+        Practice latePractice = savePractice(
+                "praxis.derma.spaet", "Dermatologie Spät Demo", "10999");
+        Practice selfPayPractice = savePractice(
+                "praxis.derma.selbst", "Dermatologie Selbstzahler Demo", "10119");
+
+        AppointmentSlot late = saveSlot(
+                latePractice, startsAt.plusHours(1), Set.of(BillingType.STATUTORY));
+        AppointmentSlot early = saveSlot(
+                earlyPractice, startsAt.minusHours(1), Set.of(BillingType.STATUTORY, BillingType.PRIVATE));
+        AppointmentSlot middle = saveSlot(
+                middlePractice, startsAt, Set.of(BillingType.STATUTORY, BillingType.SELF_PAY));
+        saveSlot(selfPayPractice, startsAt.minusMinutes(45), Set.of(BillingType.SELF_PAY));
+
+        List<PortalViews.PatientAvailabilityView> availabilities = asPatient(
+                ANNA, workflow::patientAvailabilities);
+
+        assertThat(availabilities)
+                .extracting(PortalViews.PatientAvailabilityView::slotId)
+                .containsExactly(early.getId(), middle.getId(), late.getId());
+        assertThat(availabilities)
+                .extracting(PortalViews.PatientAvailabilityView::practiceName)
+                .containsExactly(
+                        "Dermatologie Früh Demo",
+                        "Dermatologie Mitte Demo",
+                        "Dermatologie Spät Demo");
+        assertThat(availabilities)
+                .allSatisfy(view -> {
+                    assertThat(view.requestId()).isEqualTo(request.getId());
+                    assertThat(view.requestedBillingType()).isEqualTo(BillingType.STATUTORY);
+                    assertThat(view.portalFeeCents()).isEqualTo(500);
+                });
+        assertThat(searchRequests.findById(request.getId()).orElseThrow().getStatus())
+                .isEqualTo(SearchRequestStatus.OPEN);
+        assertThat(slots.findAll()).allMatch(slot -> slot.getStatus() == SlotStatus.AVAILABLE);
+        assertThat(offers.count()).isZero();
+        assertThat(bookings.count()).isZero();
+        assertThat(fees.count()).isZero();
+    }
+
+    @Test
+    @Transactional
+    void demoCatalogContainsManySpecialistPracticesAndPatientResults() {
+        DemoDataInitializer initializer = new DemoDataInitializer(
+                clock, patientProfiles, practices, searchRequests, slots, bookings, calendarGateway);
+
+        initializer.run(new DefaultApplicationArguments());
+        initializer.run(new DefaultApplicationArguments());
+
+        assertThat(practices.count()).isEqualTo(9);
+        assertThat(slots.count()).isEqualTo(15);
+        assertThat(patientProfiles.count()).isEqualTo(3);
+        assertThat(searchRequests.count()).isEqualTo(3);
+
+        List<PortalViews.PatientAvailabilityView> statutoryResults = asPatient(
+                ANNA, workflow::patientAvailabilities);
+        assertThat(statutoryResults).hasSize(4);
+        assertThat(statutoryResults)
+                .extracting(PortalViews.PatientAvailabilityView::startsAt)
+                .isSorted();
+        assertThat(statutoryResults)
+                .allSatisfy(result -> assertThat(result.acceptedBillingTypes())
+                        .contains(BillingType.STATUTORY));
+
+        List<PortalViews.PatientAvailabilityView> selfPayResults = asPatient(
+                "patient.clara", workflow::patientAvailabilities);
+        assertThat(selfPayResults).hasSize(3);
+        assertThat(selfPayResults)
+                .allSatisfy(result -> assertThat(result.acceptedBillingTypes())
+                        .contains(BillingType.SELF_PAY));
     }
 
     @Test
@@ -365,6 +651,19 @@ class PortalWorkflowAcceptanceTest {
                 .isEqualTo(FeeStatus.REFUND_PENDING);
     }
 
+    private PracticeAppointmentCommand practiceAppointmentCommand(
+            String patientReference,
+            AppointmentType appointmentType,
+            LocalDateTime startsAt,
+            int durationMinutes) {
+        return new PracticeAppointmentCommand(
+                patientReference,
+                Specialty.DERMATOLOGY,
+                appointmentType,
+                startsAt,
+                durationMinutes);
+    }
+
     private PortalViews.BookingReceipt acceptWhenReleased(
             UUID offerId, CountDownLatch ready, CountDownLatch start) throws InterruptedException {
         ready.countDown();
@@ -391,11 +690,15 @@ class PortalWorkflowAcceptanceTest {
     }
 
     private Practice savePractice() {
+        return savePractice(PRACTICE, "Hautarztpraxis am Park", "10117");
+    }
+
+    private Practice savePractice(String username, String name, String postalCode) {
         return practices.saveAndFlush(new Practice(
-                PRACTICE,
-                "Hautarztpraxis am Park",
+                username,
+                name,
                 "Demoallee 17",
-                "10117",
+                postalCode,
                 "Berlin",
                 "+49 30 555 0100",
                 52.5163,

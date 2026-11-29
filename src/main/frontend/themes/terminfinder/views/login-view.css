@@ -1,4 +1,5 @@
 .login-page {
+    position: relative;
     box-sizing: border-box;
     display: grid;
     grid-template-columns: minmax(0, 1.05fr) minmax(22rem, 0.78fr);
@@ -9,6 +10,17 @@
     background:
         radial-gradient(circle at 8% 8%, rgb(143 219 207 / 40%), transparent 30%),
         linear-gradient(135deg, #edf8f5 0%, #f7faf9 55%, #eef5f3 100%);
+}
+
+.login-language-switcher {
+    position: absolute;
+    inset-block-start: 1rem;
+    inset-inline-end: 1rem;
+    z-index: 2;
+}
+
+.language-selector {
+    width: 10.5rem;
 }
 
 .login-introduction {
@@ -31,8 +43,8 @@
     max-width: 37rem;
     margin-top: 2rem;
     padding: 1.15rem 1.25rem;
-    border-left: 4px solid #08736d;
-    border-radius: 0 0.8rem 0.8rem 0;
+    border-inline-start: 4px solid #08736d;
+    border-radius: 0.8rem;
     background: rgb(255 255 255 / 70%);
 }
 

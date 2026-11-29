@@ -1,6 +1,8 @@
 package com.kiefer.arzttermin.domain;
 
 import jakarta.persistence.Column;
+import jakarta.persistence.CollectionTable;
+import jakarta.persistence.ElementCollection;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -14,7 +16,10 @@ import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 
 import java.time.Instant;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 
 @Entity
@@ -32,6 +37,14 @@ public class AppointmentOffer {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "search_request_id", nullable = false)
     private SearchRequest searchRequest;
+
+    @ElementCollection
+    @CollectionTable(
+            name = "appointment_offer_treatment_language",
+            joinColumns = @JoinColumn(name = "appointment_offer_id"))
+    @Enumerated(EnumType.STRING)
+    @Column(name = "treatment_language", nullable = false, length = 30)
+    private Set<SupportedLanguage> offeredTreatmentLanguages = new HashSet<>();
 
     @Column(name = "offered_at", nullable = false, updatable = false)
     private Instant offeredAt;
@@ -62,12 +75,24 @@ public class AppointmentOffer {
         if (!expiresAt.isAfter(offeredAt)) {
             throw new IllegalArgumentException("Offer expiry must be after offer time");
         }
+        Set<SupportedLanguage> practiceLanguages = appointmentSlot.getPractice().getTreatmentLanguages();
+        if (practiceLanguages.isEmpty()) {
+            throw new IllegalArgumentException("At least one offered treatment language is required");
+        }
+        SupportedLanguage requestedLanguage = searchRequest.getTreatmentLanguage();
+        if (requestedLanguage != null && !practiceLanguages.contains(requestedLanguage)) {
+            throw new IllegalArgumentException("The requested treatment language must be offered by the practice");
+        }
+        this.offeredTreatmentLanguages.addAll(practiceLanguages);
         this.status = OfferStatus.PENDING;
     }
 
     public UUID getId() { return id; }
     public AppointmentSlot getAppointmentSlot() { return appointmentSlot; }
     public SearchRequest getSearchRequest() { return searchRequest; }
+    public Set<SupportedLanguage> getOfferedTreatmentLanguages() {
+        return Collections.unmodifiableSet(offeredTreatmentLanguages);
+    }
     public Instant getOfferedAt() { return offeredAt; }
     public Instant getExpiresAt() { return expiresAt; }
     public Instant getRespondedAt() { return respondedAt; }

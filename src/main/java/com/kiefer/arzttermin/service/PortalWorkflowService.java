@@ -91,7 +91,8 @@ public class PortalWorkflowService {
         SearchRequest request = new SearchRequest(
                 patient, command.specialty(), command.appointmentType(), effectiveCity, effectivePostalCode,
                 point.latitude(), point.longitude(), command.radiusKm(), command.availabilityWindows(),
-                command.shortNotice(), command.newPatient(), command.billingType(), command.serviceTier(),
+                command.shortNotice(), command.newPatient(), command.treatmentLanguage(),
+                command.billingType(), command.serviceTier(),
                 command.neededBy(), Instant.now(clock));
         return searchRequests.save(request).getId();
     }
@@ -202,6 +203,24 @@ public class PortalWorkflowService {
         offer.decline(Instant.now(clock));
         slot.releaseAfterUnsuccessfulOffer();
         request.reopenAfterUnsuccessfulOffer();
+    }
+
+    @PreAuthorize("hasRole('PRACTICE')")
+    @Transactional(readOnly = true)
+    public PortalViews.PracticeProfileView ownPracticeProfile() {
+        Practice practice = practices.findByUsername(currentActor.username())
+                .orElseThrow(() -> new PortalException("Für dieses Demokonto fehlt die Praxis."));
+        return toPracticeProfileView(practice);
+    }
+
+    @PreAuthorize("hasRole('PRACTICE')")
+    @Transactional
+    public PortalViews.PracticeProfileView updatePracticeTreatmentLanguages(
+            Set<SupportedLanguage> treatmentLanguages) {
+        Practice practice = practices.findByUsername(currentActor.username())
+                .orElseThrow(() -> new PortalException("Für dieses Demokonto fehlt die Praxis."));
+        practice.replaceTreatmentLanguages(treatmentLanguages);
+        return toPracticeProfileView(practices.saveAndFlush(practice));
     }
 
     @PreAuthorize("hasRole('PRACTICE')")
@@ -473,6 +492,8 @@ public class PortalWorkflowService {
                 || slot.getAppointmentType() != request.getAppointmentType()
                 || !slot.getAcceptedBillingTypes().contains(request.getBillingType())) return false;
         if (request.isNewPatient() && !slot.isAcceptsNewPatients()) return false;
+        if (request.getTreatmentLanguage() != null
+                && !slot.getPractice().getTreatmentLanguages().contains(request.getTreatmentLanguage())) return false;
         if (!geoService.isWithinRadius(request.getPostalCode(), slot.getPractice().getPostalCode(), request.getRadiusKm())) return false;
         LocalDateTime slotEnd = slot.getStartAt().plusMinutes(slot.getDurationMinutes());
         boolean withinWindow = request.getAvailabilityWindows().stream()
@@ -487,7 +508,8 @@ public class PortalWorkflowService {
         return new PortalViews.PatientRequestView(
                 request.getId(), request.getSpecialty(), request.getAppointmentType(), request.getLocationText(),
                 request.getPostalCode(), request.getRadiusKm(), List.copyOf(request.getAvailabilityWindows()),
-                request.isShortNotice(), request.isNewPatient(), request.getBillingType(), request.getServiceTier(),
+                request.isShortNotice(), request.isNewPatient(), request.getTreatmentLanguage(),
+                request.getBillingType(), request.getServiceTier(),
                 request.getNeededBy(), request.getStatus(), local(request.getCreatedAt()));
     }
 
@@ -497,6 +519,7 @@ public class PortalWorkflowService {
         return new PortalViews.PatientOfferView(
                 offer.getId(), request.getId(), slot.getPractice().getName(), slot.getPractice().getFullAddress(),
                 slot.getSpecialty(), slot.getAppointmentType(), slot.getStartAt(), slot.getDurationMinutes(),
+                Set.copyOf(offer.getOfferedTreatmentLanguages()), request.getTreatmentLanguage(),
                 request.getBillingType(), request.getServiceTier().getFeeCents(),
                 slot.getTreatmentCostInformation(), local(offer.getExpiresAt()), offer.getStatus());
     }
@@ -509,7 +532,8 @@ public class PortalWorkflowService {
                 slot.getId(), request.getId(), slot.getPractice().getName(),
                 slot.getPractice().getFullAddress(), slot.getSpecialty(), slot.getAppointmentType(),
                 slot.getStartAt(), slot.getDurationMinutes(), Set.copyOf(slot.getAcceptedBillingTypes()),
-                slot.isAcceptsNewPatients(), request.getBillingType(), roundDistance(distance),
+                slot.isAcceptsNewPatients(), Set.copyOf(slot.getPractice().getTreatmentLanguages()),
+                request.getTreatmentLanguage(), request.getBillingType(), roundDistance(distance),
                 request.getServiceTier().getFeeCents(), slot.getTreatmentCostInformation());
     }
 
@@ -520,8 +544,15 @@ public class PortalWorkflowService {
         return new PortalViews.PatientBookingView(
                 booking.getId(), booking.getSearchRequest().getId(), booking.getAppointmentOffer().getId(),
                 slot.getPractice().getName(), slot.getPractice().getFullAddress(), slot.getAppointmentType(),
-                slot.getStartAt(), slot.getDurationMinutes(), booking.getStatus(), fee.getAmountCents(),
+                slot.getStartAt(), slot.getDurationMinutes(),
+                Set.copyOf(booking.getAppointmentOffer().getOfferedTreatmentLanguages()),
+                booking.getSearchRequest().getTreatmentLanguage(), booking.getStatus(), fee.getAmountCents(),
                 fee.getStatus(), fee.getProviderReference());
+    }
+
+    private PortalViews.PracticeProfileView toPracticeProfileView(Practice practice) {
+        return new PortalViews.PracticeProfileView(
+                practice.getId(), practice.getName(), Set.copyOf(practice.getTreatmentLanguages()));
     }
 
     private PortalViews.PracticeAppointmentView toPracticeAppointmentView(PracticeAppointment appointment) {
@@ -555,7 +586,7 @@ public class PortalWorkflowService {
                 request.getId(), request.getPatient().getDisplayName(), local(request.getCreatedAt()),
                 request.getSpecialty(), request.getAppointmentType(), request.getPostalCode() + " " + request.getLocationText(),
                 roundDistance(distance), List.copyOf(request.getAvailabilityWindows()), request.isShortNotice(),
-                request.isNewPatient(), request.getBillingType());
+                request.isNewPatient(), request.getTreatmentLanguage(), request.getBillingType());
     }
 
     private PortalViews.StaffRequestView toStaffRequestView(SearchRequest request) {
@@ -566,7 +597,8 @@ public class PortalWorkflowService {
                 .toList();
         return new PortalViews.StaffRequestView(
                 request.getId(), request.getPatient().getDisplayName(), request.getSpecialty(), request.getAppointmentType(),
-                request.getPostalCode() + " " + request.getLocationText(), request.getRadiusKm(), request.getBillingType(),
+                request.getPostalCode() + " " + request.getLocationText(), request.getRadiusKm(),
+                request.getTreatmentLanguage(), request.getBillingType(),
                 request.getNeededBy(), request.getPersonalSearchStatus(), request.getStatus(), local(request.getCreatedAt()), contactViews);
     }
 

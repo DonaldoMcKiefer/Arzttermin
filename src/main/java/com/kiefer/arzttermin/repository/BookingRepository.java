@@ -22,13 +22,17 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
     @Query("select booking from Booking booking where booking.id = :id")
     Optional<Booking> findByIdForUpdate(@Param("id") UUID id);
 
-    @EntityGraph(attributePaths = {"appointmentSlot", "appointmentSlot.practice", "searchRequest"})
+    @EntityGraph(attributePaths = {
+            "appointmentSlot", "appointmentSlot.practice", "searchRequest",
+            "appointmentOffer", "appointmentOffer.offeredTreatmentLanguages"})
     List<Booking> findBySearchRequest_Patient_UsernameOrderByBookedAtDesc(String username);
 
     @EntityGraph(attributePaths = {"appointmentSlot", "searchRequest", "searchRequest.patient"})
     List<Booking> findByAppointmentSlot_Practice_UsernameOrderByBookedAtDesc(String username);
 
-    @EntityGraph(attributePaths = {"appointmentSlot", "appointmentSlot.practice", "searchRequest"})
+    @EntityGraph(attributePaths = {
+            "appointmentSlot", "appointmentSlot.practice", "searchRequest",
+            "appointmentOffer", "appointmentOffer.offeredTreatmentLanguages"})
     Optional<Booking> findByIdAndSearchRequest_Patient_Username(UUID id, String username);
 
     @EntityGraph(attributePaths = {"appointmentSlot", "searchRequest", "searchRequest.patient"})

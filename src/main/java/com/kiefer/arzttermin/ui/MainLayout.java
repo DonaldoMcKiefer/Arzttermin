@@ -1,5 +1,7 @@
 package com.kiefer.arzttermin.ui;
 
+import com.kiefer.arzttermin.ui.i18n.I18n;
+import com.kiefer.arzttermin.ui.i18n.LanguageSelector;
 import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.applayout.AppLayout;
 import com.vaadin.flow.component.applayout.DrawerToggle;
@@ -37,7 +39,7 @@ public class MainLayout extends AppLayout {
         header.addClassName("app-header");
 
         DrawerToggle toggle = new DrawerToggle();
-        toggle.setAriaLabel("Navigation öffnen");
+        toggle.setAriaLabel(I18n.t("nav.open"));
 
         Div mobileBrand = createBrand();
         mobileBrand.addClassName("mobile-brand");
@@ -51,13 +53,15 @@ public class MainLayout extends AppLayout {
         Span username = new Span(displayName(authentication.getName()));
         username.addClassName("current-user");
 
-        Button logout = new Button("Abmelden", VaadinIcon.SIGN_OUT.create());
+        LanguageSelector languageSelector = new LanguageSelector();
+
+        Button logout = new Button(I18n.t("nav.logout"), VaadinIcon.SIGN_OUT.create());
         logout.addClassName("logout-button");
         logout.addClickListener(event -> authenticationContext.logout());
 
         Div user = new Div(role, username);
         user.addClassName("user-summary");
-        header.add(toggle, mobileBrand, spacer, user, logout);
+        header.add(toggle, mobileBrand, spacer, languageSelector, user, logout);
         return header;
     }
 
@@ -68,26 +72,26 @@ public class MainLayout extends AppLayout {
         Div brand = createBrand();
         brand.addClassName("drawer-brand");
 
-        Div demo = new Div("LOKALE DEMO");
+        Div demo = new Div(I18n.t("demo.label"));
         demo.addClassName("drawer-demo-label");
 
         Nav navigation = new Nav();
-        navigation.setAriaLabel("Hauptnavigation");
+        navigation.setAriaLabel(I18n.t("nav.main"));
         navigation.addClassName("main-navigation");
-        navigation.add(navLink("Übersicht", "", VaadinIcon.HOME));
+        navigation.add(navLink(I18n.t("nav.overview"), "", VaadinIcon.HOME));
 
         Collection<? extends GrantedAuthority> authorities = currentAuthentication().getAuthorities();
         if (hasRole(authorities, "PATIENT")) {
-            navigation.add(navLink("Meine Terminsuche", "patient", VaadinIcon.SEARCH));
+            navigation.add(navLink(I18n.t("nav.patient"), "patient", VaadinIcon.SEARCH));
         }
         if (hasRole(authorities, "PRACTICE")) {
-            navigation.add(navLink("Praxis-Termine", "practice", VaadinIcon.CALENDAR));
+            navigation.add(navLink(I18n.t("nav.practice"), "practice", VaadinIcon.CALENDAR));
         }
         if (hasRole(authorities, "STAFF")) {
-            navigation.add(navLink("Persönliche Suche", "staff", VaadinIcon.USERS));
+            navigation.add(navLink(I18n.t("nav.staff"), "staff", VaadinIcon.USERS));
         }
 
-        Div privacy = new Div("Pilotbetrieb · Nur synthetische Daten");
+        Div privacy = new Div(I18n.t("nav.privacy"));
         privacy.addClassName("drawer-footnote");
         drawer.add(brand, demo, navigation, privacy);
         return drawer;
@@ -123,12 +127,12 @@ public class MainLayout extends AppLayout {
 
     private String roleLabel(Collection<? extends GrantedAuthority> authorities) {
         if (hasRole(authorities, "PRACTICE")) {
-            return "Praxis";
+            return I18n.t("role.practice");
         }
         if (hasRole(authorities, "STAFF")) {
-            return "Portalteam";
+            return I18n.t("role.staff");
         }
-        return "Patientenzugang";
+        return I18n.t("role.patient");
     }
 
     private String displayName(String username) {

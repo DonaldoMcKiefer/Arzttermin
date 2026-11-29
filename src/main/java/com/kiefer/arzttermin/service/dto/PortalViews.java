@@ -16,7 +16,7 @@ public final class PortalViews {
     public record PatientRequestView(
             UUID id, Specialty specialty, AppointmentType appointmentType, String city, String postalCode,
             int radiusKm, List<AvailabilityWindow> windows, boolean shortNotice, boolean newPatient,
-            BillingType billingType, ServiceTier serviceTier, LocalDate neededBy,
+            SupportedLanguage treatmentLanguage, BillingType billingType, ServiceTier serviceTier, LocalDate neededBy,
             SearchRequestStatus status, LocalDateTime createdAt) {
     }
 
@@ -24,6 +24,7 @@ public final class PortalViews {
             UUID slotId, UUID requestId, String practiceName, String practiceAddress,
             Specialty specialty, AppointmentType appointmentType, LocalDateTime startsAt,
             int durationMinutes, Set<BillingType> acceptedBillingTypes, boolean acceptsNewPatients,
+            Set<SupportedLanguage> practiceTreatmentLanguages, SupportedLanguage requestedTreatmentLanguage,
             BillingType requestedBillingType, double distanceKm, int portalFeeCents,
             String treatmentCostInformation) {
     }
@@ -31,6 +32,7 @@ public final class PortalViews {
     public record PatientOfferView(
             UUID id, UUID requestId, String practiceName, String practiceAddress,
             Specialty specialty, AppointmentType appointmentType, LocalDateTime startsAt, int durationMinutes,
+            Set<SupportedLanguage> practiceTreatmentLanguages, SupportedLanguage requestedTreatmentLanguage,
             BillingType billingType, int portalFeeCents, String treatmentCostInformation,
             LocalDateTime expiresAt, OfferStatus status) {
     }
@@ -38,7 +40,12 @@ public final class PortalViews {
     public record PatientBookingView(
             UUID id, UUID requestId, UUID offerId, String practiceName, String practiceAddress,
             AppointmentType appointmentType, LocalDateTime startsAt, int durationMinutes,
+            Set<SupportedLanguage> practiceTreatmentLanguages, SupportedLanguage requestedTreatmentLanguage,
             BookingStatus status, int portalFeeCents, FeeStatus feeStatus, String paymentReference) {
+    }
+
+    public record PracticeProfileView(
+            UUID id, String name, Set<SupportedLanguage> treatmentLanguages) {
     }
 
     public record PracticeSlotView(
@@ -59,12 +66,13 @@ public final class PortalViews {
             UUID requestId, String patientDisplayName, LocalDateTime createdAt,
             Specialty specialty, AppointmentType appointmentType, String location,
             double distanceKm, List<AvailabilityWindow> windows, boolean shortNotice,
-            boolean newPatient, BillingType billingType) {
+            boolean newPatient, SupportedLanguage treatmentLanguage, BillingType billingType) {
     }
 
     public record StaffRequestView(
             UUID requestId, String patientDisplayName, Specialty specialty, AppointmentType appointmentType,
-            String location, int radiusKm, BillingType billingType, LocalDate neededBy,
+            String location, int radiusKm, SupportedLanguage treatmentLanguage,
+            BillingType billingType, LocalDate neededBy,
             PersonalSearchStatus personalSearchStatus, SearchRequestStatus requestStatus,
             LocalDateTime createdAt, List<ContactView> contacts) {
     }

@@ -86,19 +86,20 @@
 }
 
 .patient-basics-grid > :nth-child(1),
-.patient-basics-grid > :nth-child(2) {
-    grid-column: span 3;
-}
-
+.patient-basics-grid > :nth-child(2),
 .patient-basics-grid > :nth-child(3) {
-    grid-column: span 3;
-}
-
-.patient-basics-grid > :nth-child(4) {
     grid-column: span 2;
 }
 
+.patient-basics-grid > :nth-child(4) {
+    grid-column: span 3;
+}
+
 .patient-basics-grid > :nth-child(5) {
+    grid-column: span 2;
+}
+
+.patient-basics-grid > :nth-child(6) {
     grid-column: span 1;
 }
 
@@ -323,8 +324,10 @@
 .availability-note {
     margin: 0.9rem 0 0;
     padding: 0.8rem 0.9rem;
-    border-left: 3px solid #67a39d;
-    border-radius: 0 0.55rem 0.55rem 0;
+    border-inline-start: 3px solid #67a39d;
+    border-radius: 0.55rem;
+    border-start-start-radius: 0;
+    border-end-start-radius: 0;
     color: #4e6966;
     background: #f2f8f7;
     font-size: 0.84rem;
@@ -582,7 +585,7 @@
 .dialog-cost-row span:last-child {
     color: #164b47;
     font-weight: 780;
-    text-align: right;
+    text-align: end;
 }
 
 @media (max-width: 900px) {

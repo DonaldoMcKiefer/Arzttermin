@@ -5,6 +5,7 @@ import com.kiefer.arzttermin.domain.AvailabilityWindow;
 import com.kiefer.arzttermin.domain.BillingType;
 import com.kiefer.arzttermin.domain.ServiceTier;
 import com.kiefer.arzttermin.domain.Specialty;
+import com.kiefer.arzttermin.domain.SupportedLanguage;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -19,6 +20,7 @@ public record SearchRequestCommand(
         List<AvailabilityWindow> availabilityWindows,
         boolean shortNotice,
         boolean newPatient,
+        SupportedLanguage treatmentLanguage,
         BillingType billingType,
         ServiceTier serviceTier,
         LocalDate neededBy

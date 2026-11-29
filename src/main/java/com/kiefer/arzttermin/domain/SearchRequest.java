@@ -71,6 +71,10 @@ public class SearchRequest {
     private boolean newPatient;
 
     @Enumerated(EnumType.STRING)
+    @Column(name = "treatment_language", length = 30)
+    private SupportedLanguage treatmentLanguage;
+
+    @Enumerated(EnumType.STRING)
     @Column(name = "billing_type", nullable = false, length = 30)
     private BillingType billingType;
 
@@ -102,17 +106,20 @@ public class SearchRequest {
     public SearchRequest(PatientProfile patient, Specialty specialty, AppointmentType appointmentType,
                          String locationText, String postalCode, double latitude, double longitude,
                          int radiusKm, List<AvailabilityWindow> availabilityWindows,
-                         boolean shortNotice, boolean newPatient, BillingType billingType,
+                         boolean shortNotice, boolean newPatient, SupportedLanguage treatmentLanguage,
+                         BillingType billingType,
                          ServiceTier serviceTier, LocalDate neededBy) {
         this(patient, specialty, appointmentType, locationText, postalCode, latitude, longitude,
-                radiusKm, availabilityWindows, shortNotice, newPatient, billingType, serviceTier,
+                radiusKm, availabilityWindows, shortNotice, newPatient, treatmentLanguage,
+                billingType, serviceTier,
                 neededBy, Instant.now());
     }
 
     public SearchRequest(PatientProfile patient, Specialty specialty, AppointmentType appointmentType,
                          String locationText, String postalCode, double latitude, double longitude,
                          int radiusKm, List<AvailabilityWindow> availabilityWindows,
-                         boolean shortNotice, boolean newPatient, BillingType billingType,
+                         boolean shortNotice, boolean newPatient, SupportedLanguage treatmentLanguage,
+                         BillingType billingType,
                          ServiceTier serviceTier, LocalDate neededBy, Instant createdAt) {
         this.patient = Objects.requireNonNull(patient, "patient");
         this.specialty = Objects.requireNonNull(specialty, "specialty");
@@ -128,6 +135,7 @@ public class SearchRequest {
         replaceAvailabilityWindows(availabilityWindows);
         this.shortNotice = shortNotice;
         this.newPatient = newPatient;
+        this.treatmentLanguage = treatmentLanguage;
         this.billingType = Objects.requireNonNull(billingType, "billingType");
         this.serviceTier = Objects.requireNonNull(serviceTier, "serviceTier");
         this.neededBy = neededBy;
@@ -149,6 +157,7 @@ public class SearchRequest {
     public List<AvailabilityWindow> getAvailabilityWindows() { return Collections.unmodifiableList(availabilityWindows); }
     public boolean isShortNotice() { return shortNotice; }
     public boolean isNewPatient() { return newPatient; }
+    public SupportedLanguage getTreatmentLanguage() { return treatmentLanguage; }
     public BillingType getBillingType() { return billingType; }
     public ServiceTier getServiceTier() { return serviceTier; }
     public LocalDate getNeededBy() { return neededBy; }

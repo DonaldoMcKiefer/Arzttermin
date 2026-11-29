@@ -1,13 +1,22 @@
 package com.kiefer.arzttermin.domain;
 
 import jakarta.persistence.Column;
+import jakarta.persistence.CollectionTable;
+import jakarta.persistence.ElementCollection;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
 import jakarta.persistence.Table;
 
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 
 @Entity
@@ -42,11 +51,25 @@ public class Practice {
     @Column(name = "longitude", nullable = false)
     private double longitude;
 
+    @ElementCollection(fetch = FetchType.LAZY)
+    @CollectionTable(name = "practice_treatment_language",
+            joinColumns = @JoinColumn(name = "practice_id"))
+    @Enumerated(EnumType.STRING)
+    @Column(name = "treatment_language", nullable = false, length = 30)
+    private Set<SupportedLanguage> treatmentLanguages = new HashSet<>();
+
     protected Practice() {
     }
 
     public Practice(String username, String name, String street, String postalCode, String city,
                     String phone, double latitude, double longitude) {
+        this(username, name, street, postalCode, city, phone, latitude, longitude,
+                Set.of(SupportedLanguage.GERMAN));
+    }
+
+    public Practice(String username, String name, String street, String postalCode, String city,
+                    String phone, double latitude, double longitude,
+                    Set<SupportedLanguage> treatmentLanguages) {
         this.username = requireText(username, "username");
         this.name = requireText(name, "name");
         this.street = requireText(street, "street");
@@ -55,6 +78,7 @@ public class Practice {
         this.phone = requireText(phone, "phone");
         this.latitude = latitude;
         this.longitude = longitude;
+        replaceTreatmentLanguages(treatmentLanguages);
     }
 
     public UUID getId() {
@@ -91,6 +115,21 @@ public class Practice {
 
     public double getLongitude() {
         return longitude;
+    }
+
+    public Set<SupportedLanguage> getTreatmentLanguages() {
+        return Collections.unmodifiableSet(treatmentLanguages);
+    }
+
+    public void replaceTreatmentLanguages(Set<SupportedLanguage> languages) {
+        if (languages == null || languages.isEmpty()) {
+            throw new IllegalArgumentException("At least one treatment language is required");
+        }
+        Set<SupportedLanguage> validated = new HashSet<>(languages.stream()
+                .map(language -> Objects.requireNonNull(language, "treatmentLanguage"))
+                .toList());
+        treatmentLanguages.clear();
+        treatmentLanguages.addAll(validated);
     }
 
     public String getFullAddress() {

@@ -20,13 +20,15 @@ public interface AppointmentOfferRepository extends JpaRepository<AppointmentOff
     @Query("select offer from AppointmentOffer offer where offer.id = :id")
     Optional<AppointmentOffer> findByIdForUpdate(@Param("id") UUID id);
 
-    @EntityGraph(attributePaths = {"appointmentSlot", "appointmentSlot.practice", "searchRequest"})
+    @EntityGraph(attributePaths = {
+            "appointmentSlot", "appointmentSlot.practice", "searchRequest", "offeredTreatmentLanguages"})
     List<AppointmentOffer> findBySearchRequest_Patient_UsernameOrderByOfferedAtDesc(String username);
 
     @EntityGraph(attributePaths = {"appointmentSlot", "searchRequest", "searchRequest.patient"})
     List<AppointmentOffer> findByAppointmentSlot_Practice_UsernameOrderByOfferedAtDesc(String username);
 
-    @EntityGraph(attributePaths = {"appointmentSlot", "appointmentSlot.practice", "searchRequest"})
+    @EntityGraph(attributePaths = {
+            "appointmentSlot", "appointmentSlot.practice", "searchRequest", "offeredTreatmentLanguages"})
     Optional<AppointmentOffer> findByIdAndSearchRequest_Patient_Username(UUID id, String username);
 
     @EntityGraph(attributePaths = {"appointmentSlot", "searchRequest", "searchRequest.patient"})

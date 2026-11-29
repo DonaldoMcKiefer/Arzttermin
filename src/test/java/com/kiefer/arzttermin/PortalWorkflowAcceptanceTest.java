@@ -20,6 +20,7 @@ import com.kiefer.arzttermin.domain.SearchRequestStatus;
 import com.kiefer.arzttermin.domain.ServiceTier;
 import com.kiefer.arzttermin.domain.SlotStatus;
 import com.kiefer.arzttermin.domain.Specialty;
+import com.kiefer.arzttermin.domain.SupportedLanguage;
 import com.kiefer.arzttermin.repository.AppointmentOfferRepository;
 import com.kiefer.arzttermin.repository.AppointmentSlotRepository;
 import com.kiefer.arzttermin.repository.BookingRepository;
@@ -129,8 +130,10 @@ class PortalWorkflowAcceptanceTest {
         jdbc.execute("""
                 TRUNCATE TABLE
                     practice_contact,
+                    practice_treatment_language,
                     portal_fee,
                     booking,
+                    appointment_offer_treatment_language,
                     appointment_offer,
                     appointment_slot_billing,
                     appointment_slot,
@@ -437,6 +440,136 @@ class PortalWorkflowAcceptanceTest {
     }
 
     @Test
+    void practiceCanMaintainItsOwnTreatmentLanguages() {
+        savePractice();
+
+        PortalViews.PracticeProfileView initial = asPractice(workflow::ownPracticeProfile);
+        assertThat(initial.treatmentLanguages()).containsExactly(SupportedLanguage.GERMAN);
+
+        PortalViews.PracticeProfileView updated = asPractice(() ->
+                workflow.updatePracticeTreatmentLanguages(Set.of(
+                        SupportedLanguage.GERMAN,
+                        SupportedLanguage.TURKISH,
+                        SupportedLanguage.ARABIC)));
+
+        assertThat(updated.treatmentLanguages()).containsExactlyInAnyOrder(
+                SupportedLanguage.GERMAN,
+                SupportedLanguage.TURKISH,
+                SupportedLanguage.ARABIC);
+        assertThat(practices.findByUsername(PRACTICE).orElseThrow().getTreatmentLanguages())
+                .containsExactlyInAnyOrder(
+                        SupportedLanguage.GERMAN,
+                        SupportedLanguage.TURKISH,
+                        SupportedLanguage.ARABIC);
+        assertThatThrownBy(() -> asPractice(() ->
+                workflow.updatePracticeTreatmentLanguages(Set.of())))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> asPatient(ANNA, workflow::ownPracticeProfile))
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    void requestedTreatmentLanguageFiltersPatientAndPracticeResults() {
+        LocalDateTime startsAt = tomorrowAtTenThirty();
+        Practice turkishPractice = savePractice(
+                PRACTICE, "Türkischsprachige Hautarztpraxis", "10117",
+                Set.of(SupportedLanguage.GERMAN, SupportedLanguage.TURKISH));
+        Practice arabicPractice = savePractice(
+                "praxis.arabisch", "Arabischsprachige Hautarztpraxis", "10115",
+                Set.of(SupportedLanguage.GERMAN, SupportedLanguage.ARABIC));
+        PatientProfile anna = savePatient(ANNA, "Anna Alt", "10115");
+        SearchRequest request = saveRequest(
+                anna, startsAt, SupportedLanguage.TURKISH, BillingType.STATUTORY,
+                ServiceTier.AUTOMATIC_5, null, Instant.now(clock).minusSeconds(120));
+        AppointmentSlot turkishSlot = saveSlot(
+                turkishPractice, startsAt, Set.of(BillingType.STATUTORY));
+        AppointmentSlot arabicSlot = saveSlot(
+                arabicPractice, startsAt.plusMinutes(30), Set.of(BillingType.STATUTORY));
+
+        assertThat(asPatient(ANNA, workflow::patientAvailabilities))
+                .singleElement()
+                .satisfies(result -> {
+                    assertThat(result.slotId()).isEqualTo(turkishSlot.getId());
+                    assertThat(result.requestedTreatmentLanguage()).isEqualTo(SupportedLanguage.TURKISH);
+                    assertThat(result.practiceTreatmentLanguages())
+                            .contains(SupportedLanguage.TURKISH);
+                });
+        assertThat(asPractice(() -> workflow.matchingRequests(turkishSlot.getId())))
+                .singleElement()
+                .satisfies(match -> {
+                    assertThat(match.requestId()).isEqualTo(request.getId());
+                    assertThat(match.treatmentLanguage()).isEqualTo(SupportedLanguage.TURKISH);
+                });
+        assertThat(runAs("praxis.arabisch", "PRACTICE",
+                () -> workflow.matchingRequests(arabicSlot.getId())))
+                .isEmpty();
+
+        asPractice(() -> workflow.updatePracticeTreatmentLanguages(Set.of(SupportedLanguage.GERMAN)));
+        assertThatThrownBy(() -> asPractice(() ->
+                workflow.offerSlot(turkishSlot.getId(), request.getId())))
+                .isInstanceOf(PortalException.class);
+    }
+
+    @Test
+    void requestWithoutTreatmentLanguagePreferenceMatchesEveryPracticeLanguage() {
+        LocalDateTime startsAt = tomorrowAtTenThirty();
+        Practice practice = savePractice(
+                PRACTICE, "Russischsprachige Hautarztpraxis", "10117",
+                Set.of(SupportedLanguage.RUSSIAN));
+        PatientProfile anna = savePatient(ANNA, "Anna Alt", "10115");
+        saveRequest(
+                anna, startsAt, null, BillingType.STATUTORY, ServiceTier.AUTOMATIC_5,
+                null, Instant.now(clock).minusSeconds(120));
+        AppointmentSlot slot = saveSlot(practice, startsAt, Set.of(BillingType.STATUTORY));
+
+        assertThat(asPatient(ANNA, workflow::patientAvailabilities))
+                .singleElement()
+                .satisfies(result -> {
+                    assertThat(result.slotId()).isEqualTo(slot.getId());
+                    assertThat(result.requestedTreatmentLanguage()).isNull();
+                    assertThat(result.practiceTreatmentLanguages())
+                            .containsExactly(SupportedLanguage.RUSSIAN);
+                });
+    }
+
+    @Test
+    void offeredTreatmentLanguagesRemainCommittedAfterPracticeProfileChanges() {
+        LocalDateTime startsAt = tomorrowAtTenThirty();
+        Practice practice = savePractice(
+                PRACTICE, "Türkischsprachige Hautarztpraxis", "10117",
+                Set.of(SupportedLanguage.GERMAN, SupportedLanguage.TURKISH));
+        PatientProfile anna = savePatient(ANNA, "Anna Alt", "10115");
+        SearchRequest request = saveRequest(
+                anna, startsAt, SupportedLanguage.TURKISH, BillingType.STATUTORY,
+                ServiceTier.AUTOMATIC_5, null, Instant.now(clock).minusSeconds(120));
+        AppointmentSlot slot = saveSlot(practice, startsAt, Set.of(BillingType.STATUTORY));
+
+        UUID offerId = asPractice(() -> workflow.offerSlot(slot.getId(), request.getId()));
+        asPractice(() -> workflow.updatePracticeTreatmentLanguages(Set.of(SupportedLanguage.GERMAN)));
+
+        assertThat(asPatient(ANNA, workflow::patientOffers))
+                .singleElement()
+                .satisfies(offer -> {
+                    assertThat(offer.id()).isEqualTo(offerId);
+                    assertThat(offer.requestedTreatmentLanguage()).isEqualTo(SupportedLanguage.TURKISH);
+                    assertThat(offer.practiceTreatmentLanguages())
+                            .containsExactlyInAnyOrder(SupportedLanguage.GERMAN, SupportedLanguage.TURKISH);
+                });
+
+        asPatient(ANNA, () -> workflow.acceptOffer(offerId));
+
+        assertThat(asPatient(ANNA, workflow::patientBookings))
+                .singleElement()
+                .satisfies(booking -> {
+                    assertThat(booking.requestedTreatmentLanguage()).isEqualTo(SupportedLanguage.TURKISH);
+                    assertThat(booking.practiceTreatmentLanguages())
+                            .containsExactlyInAnyOrder(SupportedLanguage.GERMAN, SupportedLanguage.TURKISH);
+                });
+        assertThat(practices.findByUsername(PRACTICE).orElseThrow().getTreatmentLanguages())
+                .containsExactly(SupportedLanguage.GERMAN);
+    }
+
+    @Test
     void patientSeesMatchingFreeSlotsFromSeveralPracticesInChronologicalOrder() {
         LocalDateTime startsAt = tomorrowAtTenThirty();
         PatientProfile anna = savePatient(ANNA, "Anna Alt", "10115");
@@ -503,6 +636,10 @@ class PortalWorkflowAcceptanceTest {
         assertThat(slots.count()).isEqualTo(15);
         assertThat(patientProfiles.count()).isEqualTo(3);
         assertThat(searchRequests.count()).isEqualTo(3);
+        assertThat(practices.findAll().stream()
+                .flatMap(practice -> practice.getTreatmentLanguages().stream())
+                .collect(java.util.stream.Collectors.toSet()))
+                .containsExactlyInAnyOrder(SupportedLanguage.values());
 
         List<PortalViews.PatientAvailabilityView> statutoryResults = asPatient(
                 ANNA, workflow::patientAvailabilities);
@@ -694,6 +831,14 @@ class PortalWorkflowAcceptanceTest {
     }
 
     private Practice savePractice(String username, String name, String postalCode) {
+        return savePractice(username, name, postalCode, Set.of(SupportedLanguage.GERMAN));
+    }
+
+    private Practice savePractice(
+            String username,
+            String name,
+            String postalCode,
+            Set<SupportedLanguage> treatmentLanguages) {
         return practices.saveAndFlush(new Practice(
                 username,
                 name,
@@ -702,7 +847,8 @@ class PortalWorkflowAcceptanceTest {
                 "Berlin",
                 "+49 30 555 0100",
                 52.5163,
-                13.3889));
+                13.3889,
+                treatmentLanguages));
     }
 
     private PatientProfile savePatient(String username, String displayName, String postalCode) {
@@ -722,6 +868,17 @@ class PortalWorkflowAcceptanceTest {
             ServiceTier serviceTier,
             LocalDate neededBy,
             Instant createdAt) {
+        return saveRequest(patient, startsAt, null, billingType, serviceTier, neededBy, createdAt);
+    }
+
+    private SearchRequest saveRequest(
+            PatientProfile patient,
+            LocalDateTime startsAt,
+            SupportedLanguage treatmentLanguage,
+            BillingType billingType,
+            ServiceTier serviceTier,
+            LocalDate neededBy,
+            Instant createdAt) {
         return searchRequests.saveAndFlush(new SearchRequest(
                 patient,
                 Specialty.DERMATOLOGY,
@@ -734,6 +891,7 @@ class PortalWorkflowAcceptanceTest {
                 List.of(new AvailabilityWindow(startsAt.minusHours(2), startsAt.plusHours(2))),
                 true,
                 true,
+                treatmentLanguage,
                 billingType,
                 serviceTier,
                 neededBy,

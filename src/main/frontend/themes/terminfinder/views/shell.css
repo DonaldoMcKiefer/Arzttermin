@@ -22,7 +22,12 @@
     display: flex;
     align-items: flex-end;
     flex-direction: column;
-    margin-right: 1rem;
+    margin-inline: 0.75rem 1rem;
+}
+
+.app-header .language-selector {
+    flex: 0 0 auto;
+    width: 9.5rem;
 }
 
 .current-role {
@@ -116,6 +121,10 @@
         display: none;
     }
 
+    .app-header .language-selector {
+        width: 8.5rem;
+    }
+
     .logout-button {
         min-width: 2.75rem;
         padding-inline: 0.65rem;
@@ -124,6 +133,12 @@
 
     .logout-button vaadin-icon {
         margin: 0;
+    }
+}
+
+@media (max-width: 520px) {
+    .app-header .language-selector {
+        width: 7.2rem;
     }
 }
 

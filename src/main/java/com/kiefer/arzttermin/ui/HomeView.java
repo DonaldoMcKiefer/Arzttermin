@@ -1,5 +1,6 @@
 package com.kiefer.arzttermin.ui;
 
+import com.kiefer.arzttermin.ui.i18n.I18n;
 import com.vaadin.flow.component.Composite;
 import com.vaadin.flow.component.UI;
 import com.vaadin.flow.component.button.Button;
@@ -8,25 +9,24 @@ import com.vaadin.flow.component.html.H1;
 import com.vaadin.flow.component.html.H2;
 import com.vaadin.flow.component.html.Paragraph;
 import com.vaadin.flow.component.icon.VaadinIcon;
-import com.vaadin.flow.router.PageTitle;
+import com.vaadin.flow.router.HasDynamicTitle;
 import com.vaadin.flow.router.Route;
 import jakarta.annotation.security.PermitAll;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 
 @Route(value = "", layout = MainLayout.class)
-@PageTitle("Übersicht | Terminfinder Demo")
 @PermitAll
-public class HomeView extends Composite<Div> {
+public class HomeView extends Composite<Div> implements HasDynamicTitle {
 
     public HomeView() {
         Div page = getContent();
         page.addClassNames("content-page", "home-view");
 
-        Div eyebrow = new Div("TERMINFINDER · LOKALER PILOT");
+        Div eyebrow = new Div(I18n.t("home.eyebrow"));
         eyebrow.addClassName("eyebrow");
-        H1 title = new H1("Guten Tag!");
-        Paragraph intro = new Paragraph("Hier beginnt Ihr Weg zum passenden, kurzfristig freien Termin.");
+        H1 title = new H1(I18n.t("home.greeting"));
+        Paragraph intro = new Paragraph(I18n.t("home.intro"));
         intro.addClassName("page-lead");
 
         Div hero = new Div(eyebrow, title, intro, createRoleCard());
@@ -34,8 +34,8 @@ public class HomeView extends Composite<Div> {
 
         Div info = new Div();
         info.addClassName("pilot-info-card");
-        H2 infoTitle = new H2("Sicher testen");
-        Paragraph infoCopy = new Paragraph("Diese Anwendung läuft als lokale Demo. Alle Namen, Anfragen, Praxen und Zahlungen sind vollständig synthetisch.");
+        H2 infoTitle = new H2(I18n.t("home.safe.title"));
+        Paragraph infoCopy = new Paragraph(I18n.t("home.safe.copy"));
         info.add(VaadinIcon.SHIELD.create(), new Div(infoTitle, infoCopy));
 
         page.add(hero, info);
@@ -51,19 +51,19 @@ public class HomeView extends Composite<Div> {
         String buttonLabel;
         String target;
         if (practice) {
-            heading = "Freie Termine passend vergeben";
-            text = "Melden Sie einen frei gewordenen Termin und wählen Sie aus passenden offenen Anfragen aus.";
-            buttonLabel = "Zur Praxisansicht";
+            heading = I18n.t("home.practice.title");
+            text = I18n.t("home.practice.copy");
+            buttonLabel = I18n.t("home.practice.button");
             target = "practice";
         } else if (staff) {
-            heading = "Persönliche Suchen begleiten";
-            text = "Dokumentieren Sie Praxiskontakte und Rückmeldungen für persönliche Suchaufträge.";
-            buttonLabel = "Zur Arbeitsliste";
+            heading = I18n.t("home.staff.title");
+            text = I18n.t("home.staff.copy");
+            buttonLabel = I18n.t("home.staff.button");
             target = "staff";
         } else {
-            heading = "Einmal suchen, gezielt angeboten bekommen";
-            text = "Erstellen Sie Ihre Anfrage und entscheiden Sie selbst, ob Sie ein passendes Praxisangebot annehmen.";
-            buttonLabel = "Meine Terminsuche öffnen";
+            heading = I18n.t("home.patient.title");
+            text = I18n.t("home.patient.copy");
+            buttonLabel = I18n.t("home.patient.button");
             target = "patient";
         }
 
@@ -81,5 +81,10 @@ public class HomeView extends Composite<Div> {
     private boolean hasRole(Authentication authentication, String role) {
         return authentication.getAuthorities().stream()
                 .anyMatch(authority -> authority.getAuthority().equals("ROLE_" + role));
+    }
+
+    @Override
+    public String getPageTitle() {
+        return I18n.t("home.title");
     }
 }

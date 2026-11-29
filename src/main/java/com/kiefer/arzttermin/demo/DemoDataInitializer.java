@@ -12,6 +12,7 @@ import com.kiefer.arzttermin.domain.SearchRequest;
 import com.kiefer.arzttermin.domain.ServiceTier;
 import com.kiefer.arzttermin.domain.SlotStatus;
 import com.kiefer.arzttermin.domain.Specialty;
+import com.kiefer.arzttermin.domain.SupportedLanguage;
 import com.kiefer.arzttermin.repository.AppointmentSlotRepository;
 import com.kiefer.arzttermin.repository.BookingRepository;
 import com.kiefer.arzttermin.repository.PatientProfileRepository;
@@ -92,13 +93,14 @@ public class DemoDataInitializer implements ApplicationRunner {
                 LocalDateTime.of(tomorrow, LocalTime.of(16, 0)));
 
         ensureSearchRequest(
-                anna, BillingType.STATUTORY, ServiceTier.AUTOMATIC_5, null,
+                anna, SupportedLanguage.GERMAN, BillingType.STATUTORY, ServiceTier.AUTOMATIC_5, null,
                 daytime, now.minus(Duration.ofHours(2)));
         ensureSearchRequest(
-                ben, BillingType.STATUTORY, ServiceTier.PERSONAL_25, tomorrow.plusDays(1),
+                ben, SupportedLanguage.TURKISH, BillingType.STATUTORY, ServiceTier.PERSONAL_25,
+                tomorrow.plusDays(1),
                 daytime, now.minus(Duration.ofHours(1)));
         ensureSearchRequest(
-                clara, BillingType.SELF_PAY, ServiceTier.AUTOMATIC_5, null,
+                clara, null, BillingType.SELF_PAY, ServiceTier.AUTOMATIC_5, null,
                 daytime, now.minus(Duration.ofMinutes(30)));
 
         republishLocalCalendar();
@@ -108,7 +110,7 @@ public class DemoDataInitializer implements ApplicationRunner {
         return practices.findByUsername(seed.username())
                 .orElseGet(() -> practices.save(new Practice(
                         seed.username(), seed.name(), seed.street(), seed.postalCode(), "Berlin",
-                        seed.phone(), seed.latitude(), seed.longitude())));
+                        seed.phone(), seed.latitude(), seed.longitude(), seed.treatmentLanguages())));
     }
 
     private PatientProfile patient(String username, String displayName, String postalCode, String city,
@@ -120,6 +122,7 @@ public class DemoDataInitializer implements ApplicationRunner {
 
     private void ensureSearchRequest(
             PatientProfile patient,
+            SupportedLanguage treatmentLanguage,
             BillingType billingType,
             ServiceTier serviceTier,
             LocalDate neededBy,
@@ -151,6 +154,7 @@ public class DemoDataInitializer implements ApplicationRunner {
                 List.of(window),
                 true,
                 true,
+                treatmentLanguage,
                 billingType,
                 serviceTier,
                 neededBy,
@@ -220,6 +224,8 @@ public class DemoDataInitializer implements ApplicationRunner {
                         PRIMARY_PRACTICE_USERNAME,
                         "Hautarztpraxis am Rosenthaler Platz",
                         "Brunnenstraße 12", "10119", "+49 30 555 0100", 52.5295, 13.4077,
+                        Set.of(SupportedLanguage.GERMAN, SupportedLanguage.ENGLISH,
+                                SupportedLanguage.TURKISH),
                         List.of(
                                 new SlotSeed(Specialty.DERMATOLOGY, AppointmentType.SKIN_CANCER_SCREENING,
                                         LocalTime.of(10, 30), 20, Set.of(BillingType.STATUTORY), true,
@@ -231,6 +237,8 @@ public class DemoDataInitializer implements ApplicationRunner {
                         "praxis.derma.friedrich",
                         "Dermatologie Friedrichstraße Demo",
                         "Friedrichstraße 88", "10117", "+49 30 555 0101", 52.5163, 13.3889,
+                        Set.of(SupportedLanguage.GERMAN, SupportedLanguage.ENGLISH,
+                                SupportedLanguage.UKRAINIAN),
                         List.of(new SlotSeed(
                                 Specialty.DERMATOLOGY, AppointmentType.SKIN_CANCER_SCREENING,
                                 LocalTime.of(9, 0), 25,
@@ -240,6 +248,8 @@ public class DemoDataInitializer implements ApplicationRunner {
                         "praxis.derma.invaliden",
                         "Hautzentrum Invalidenstraße Demo",
                         "Invalidenstraße 52", "10115", "+49 30 555 0102", 52.5324, 13.3848,
+                        Set.of(SupportedLanguage.GERMAN, SupportedLanguage.UKRAINIAN,
+                                SupportedLanguage.RUSSIAN),
                         List.of(new SlotSeed(
                                 Specialty.DERMATOLOGY, AppointmentType.SKIN_CANCER_SCREENING,
                                 LocalTime.of(11, 45), 20,
@@ -249,6 +259,8 @@ public class DemoDataInitializer implements ApplicationRunner {
                         "praxis.derma.goerlitzer",
                         "Dermatologie Görlitzer Park Demo",
                         "Skalitzer Straße 104", "10999", "+49 30 555 0103", 52.4997, 13.4311,
+                        Set.of(SupportedLanguage.GERMAN, SupportedLanguage.TURKISH,
+                                SupportedLanguage.ARABIC),
                         List.of(new SlotSeed(
                                 Specialty.DERMATOLOGY, AppointmentType.SKIN_CANCER_SCREENING,
                                 LocalTime.of(13, 15), 25, allBillingTypes, true,
@@ -257,6 +269,8 @@ public class DemoDataInitializer implements ApplicationRunner {
                         "praxis.ortho.spreebogen",
                         "Orthopädie Spreebogen Demo",
                         "Reichstagufer 16", "10117", "+49 30 555 0200", 52.5163, 13.3889,
+                        Set.of(SupportedLanguage.GERMAN, SupportedLanguage.ENGLISH,
+                                SupportedLanguage.RUSSIAN),
                         List.of(
                                 new SlotSeed(Specialty.ORTHOPEDICS, AppointmentType.CONSULTATION,
                                         LocalTime.of(8, 30), 30, allBillingTypes, true,
@@ -269,6 +283,8 @@ public class DemoDataInitializer implements ApplicationRunner {
                         "praxis.gyn.kreuzberg",
                         "Frauenarztpraxis Kreuzberg Demo",
                         "Oranienstraße 121", "10999", "+49 30 555 0300", 52.4997, 13.4311,
+                        Set.of(SupportedLanguage.GERMAN, SupportedLanguage.TURKISH,
+                                SupportedLanguage.ARABIC),
                         List.of(
                                 new SlotSeed(Specialty.GYNECOLOGY, AppointmentType.CHECKUP,
                                         LocalTime.of(9, 45), 30,
@@ -282,6 +298,8 @@ public class DemoDataInitializer implements ApplicationRunner {
                         "praxis.augen.mitte",
                         "Augenärzte Mitte Demo",
                         "Chausseestraße 41", "10115", "+49 30 555 0400", 52.5324, 13.3848,
+                        Set.of(SupportedLanguage.GERMAN, SupportedLanguage.ENGLISH,
+                                SupportedLanguage.UKRAINIAN, SupportedLanguage.RUSSIAN),
                         List.of(
                                 new SlotSeed(Specialty.OPHTHALMOLOGY, AppointmentType.CHECKUP,
                                         LocalTime.of(10, 15), 25, allBillingTypes, true,
@@ -294,6 +312,8 @@ public class DemoDataInitializer implements ApplicationRunner {
                         "praxis.hno.prenzlauer",
                         "HNO Prenzlauer Tor Demo",
                         "Torstraße 144", "10119", "+49 30 555 0500", 52.5295, 13.4077,
+                        Set.of(SupportedLanguage.GERMAN, SupportedLanguage.TURKISH,
+                                SupportedLanguage.ARABIC),
                         List.of(
                                 new SlotSeed(Specialty.ENT, AppointmentType.CONSULTATION,
                                         LocalTime.of(8, 45), 20, allBillingTypes, true,
@@ -306,6 +326,8 @@ public class DemoDataInitializer implements ApplicationRunner {
                         "praxis.hausarzt.friedrich",
                         "Hausarztzentrum Friedrichstraße Demo",
                         "Friedrichstraße 62", "10117", "+49 30 555 0600", 52.5163, 13.3889,
+                        Set.of(SupportedLanguage.GERMAN, SupportedLanguage.ENGLISH,
+                                SupportedLanguage.ARABIC, SupportedLanguage.UKRAINIAN),
                         List.of(
                                 new SlotSeed(Specialty.GENERAL_MEDICINE, AppointmentType.ACUTE,
                                         LocalTime.of(9, 30), 15, allBillingTypes, true,
@@ -325,6 +347,7 @@ public class DemoDataInitializer implements ApplicationRunner {
             String phone,
             double latitude,
             double longitude,
+            Set<SupportedLanguage> treatmentLanguages,
             List<SlotSeed> slots) {
     }
 

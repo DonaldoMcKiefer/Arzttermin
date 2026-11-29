@@ -8,7 +8,9 @@ import com.kiefer.arzttermin.service.dto.PracticeAppointmentCommand;
 import com.kiefer.arzttermin.service.dto.ReleaseAppointmentCommand;
 import com.kiefer.arzttermin.service.dto.SlotCommand;
 import com.kiefer.arzttermin.ui.component.StatusBadge;
+import com.kiefer.arzttermin.ui.i18n.I18n;
 import com.vaadin.flow.component.Composite;
+import com.vaadin.flow.component.UI;
 import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.button.ButtonVariant;
 import com.vaadin.flow.component.checkbox.Checkbox;
@@ -29,7 +31,7 @@ import com.vaadin.flow.component.textfield.TextArea;
 import com.vaadin.flow.component.textfield.TextField;
 import com.vaadin.flow.component.timepicker.TimePicker;
 import com.vaadin.flow.data.renderer.ComponentRenderer;
-import com.vaadin.flow.router.PageTitle;
+import com.vaadin.flow.router.HasDynamicTitle;
 import com.vaadin.flow.router.Route;
 import jakarta.annotation.security.RolesAllowed;
 
@@ -42,10 +44,9 @@ import java.util.Set;
 import java.util.UUID;
 
 @Route(value = "practice", layout = MainLayout.class)
-@PageTitle("Praxis-Termine | Terminfinder")
 @RolesAllowed("PRACTICE")
 @CssImport("./themes/terminfinder/views/workspaces.css")
-public class PracticeView extends Composite<Div> {
+public class PracticeView extends Composite<Div> implements HasDynamicTitle {
 
     private final PortalWorkflowService service;
     private final Grid<PortalViews.PracticeAppointmentView> appointmentGrid =
@@ -53,6 +54,7 @@ public class PracticeView extends Composite<Div> {
     private final Div appointmentDetail = new Div();
     private final Grid<PortalViews.PracticeSlotView> slotGrid = new Grid<>(PortalViews.PracticeSlotView.class, false);
     private final Div detail = new Div();
+    private final MultiSelectComboBox<SupportedLanguage> treatmentLanguages = new MultiSelectComboBox<>();
     private UUID selectedAppointmentId;
     private UUID selectedSlotId;
 
@@ -60,7 +62,7 @@ public class PracticeView extends Composite<Div> {
         this.service = service;
         Div page = getContent();
         page.addClassNames("content-page", "workspace-page");
-        page.add(header(), calendarNotice(), appointmentsPanel(), appointmentDetail, slotsPanel(), detail);
+        page.add(header(), languageProfile(), calendarNotice(), appointmentsPanel(), appointmentDetail, slotsPanel(), detail);
         appointmentDetail.addClassName("workspace-detail");
         detail.addClassName("workspace-detail");
         configureAppointmentGrid();
@@ -68,25 +70,67 @@ public class PracticeView extends Composite<Div> {
         refresh();
     }
 
+    @Override
+    public String getPageTitle() {
+        return I18n.t("practice.page.title");
+    }
+
     private Div header() {
         Div copy = new Div();
-        copy.add(new Div("PRAXISANSICHT"), new H1("Termine verwalten und Ausfälle neu vergeben"),
-                new Paragraph("Pflegen Sie Bestandstermine und geben Sie frei gewordene Zeiten direkt für passende Anfragen frei."));
+        copy.add(new Div(I18n.t("practice.header.eyebrow")), new H1(I18n.t("practice.header.title")),
+                new Paragraph(I18n.t("practice.header.intro")));
         copy.getComponentAt(0).addClassName("eyebrow");
         copy.getComponentAt(2).addClassName("page-lead");
-        Button add = new Button("Freien Termin anlegen", VaadinIcon.PLUS.create(), event -> openCreateDialog());
+        Button add = new Button(I18n.t("practice.header.addSlot"), VaadinIcon.PLUS.create(), event -> openCreateDialog());
         add.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
         Div header = new Div(copy, add);
         header.addClassName("workspace-header");
         return header;
     }
 
+    private Div languageProfile() {
+        PortalViews.PracticeProfileView profile = service.ownPracticeProfile();
+        Div panel = new Div();
+        panel.addClassNames("workspace-card", "language-profile-card");
+
+        Div copy = new Div(new H2(I18n.t("practice.languages.title")),
+                new Paragraph(I18n.t("practice.languages.intro", profile.name())));
+        copy.getComponentAt(1).addClassName("muted");
+
+        treatmentLanguages.setLabel(I18n.t("practice.languages.label"));
+        treatmentLanguages.setHelperText(I18n.t("practice.languages.helper"));
+        treatmentLanguages.setItems(SupportedLanguage.values());
+        treatmentLanguages.setItemLabelGenerator(UiFormat::language);
+        treatmentLanguages.setRequiredIndicatorVisible(true);
+        treatmentLanguages.setValue(profile.treatmentLanguages());
+        treatmentLanguages.addClassName("language-profile-select");
+
+        Button save = new Button(I18n.t("practice.languages.save"), VaadinIcon.CHECK.create(), event -> {
+            try {
+                Set<SupportedLanguage> selected = Set.copyOf(treatmentLanguages.getSelectedItems());
+                if (selected.isEmpty()) {
+                    throw new PortalException(I18n.t("practice.languages.required"));
+                }
+                service.updatePracticeTreatmentLanguages(selected);
+                success(I18n.t("practice.languages.saved"));
+            } catch (RuntimeException exception) {
+                error(I18n.userMessage(exception));
+            }
+        });
+        save.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
+        Div actions = new Div(save);
+        actions.addClassName("language-profile-actions");
+
+        panel.add(copy, treatmentLanguages, actions);
+        return panel;
+    }
+
     private Div calendarNotice() {
         Div notice = new Div();
         notice.addClassNames("notice-card", "calendar-notice");
         Icon icon = VaadinIcon.CALENDAR_CLOCK.create();
-        Div text = new Div(strong("Lokaler Demo-Kalender"),
-                new Paragraph("Keine Praxissoftware verbunden. Termine werden für den Pilotbetrieb manuell verwaltet."));
+        Div text = new Div(strong(I18n.t("practice.calendar.title")),
+                new Paragraph(I18n.t("practice.calendar.body")));
         notice.add(icon, text);
         return notice;
     }
@@ -95,10 +139,10 @@ public class PracticeView extends Composite<Div> {
         Div panel = new Div();
         panel.addClassName("workspace-card");
 
-        Div copy = new Div(new H2("Bestandstermine"),
-                new Paragraph("Verwalten Sie geplante Termine oder geben Sie einen ausgefallenen Termin als freien Portal-Termin frei."));
+        Div copy = new Div(new H2(I18n.t("practice.appointments.title")),
+                new Paragraph(I18n.t("practice.appointments.intro")));
         copy.getComponentAt(1).addClassName("muted");
-        Button add = new Button("Bestandstermin anlegen", VaadinIcon.CALENDAR.create(),
+        Button add = new Button(I18n.t("practice.appointments.add"), VaadinIcon.CALENDAR.create(),
                 event -> openAppointmentDialog(null));
         add.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
         Div heading = new Div(copy, add);
@@ -110,19 +154,19 @@ public class PracticeView extends Composite<Div> {
 
     private void configureAppointmentGrid() {
         appointmentGrid.addColumn(PortalViews.PracticeAppointmentView::patientReference)
-                .setHeader("Patientenreferenz").setAutoWidth(true).setFlexGrow(1);
-        appointmentGrid.addColumn(appointment -> appointment.appointmentType().getLabel())
-                .setHeader("Termin").setAutoWidth(true).setFlexGrow(1);
+                .setHeader(I18n.t("practice.column.patientReference")).setAutoWidth(true).setFlexGrow(1);
+        appointmentGrid.addColumn(appointment -> UiFormat.appointmentType(appointment.appointmentType()))
+                .setHeader(I18n.t("practice.column.appointment")).setAutoWidth(true).setFlexGrow(1);
         appointmentGrid.addColumn(appointment -> UiFormat.dateTime(appointment.startsAt()))
-                .setHeader("Zeitpunkt").setAutoWidth(true);
-        appointmentGrid.addColumn(appointment -> appointment.durationMinutes() + " Min.")
-                .setHeader("Dauer").setAutoWidth(true).setFlexGrow(0);
+                .setHeader(I18n.t("practice.column.time")).setAutoWidth(true);
+        appointmentGrid.addColumn(appointment -> I18n.t("practice.duration.short", appointment.durationMinutes()))
+                .setHeader(I18n.t("practice.column.duration")).setAutoWidth(true).setFlexGrow(0);
         appointmentGrid.addColumn(new ComponentRenderer<>(appointment -> appointmentStatus(appointment.status())))
-                .setHeader("Status").setAutoWidth(true);
+                .setHeader(I18n.t("practice.column.status")).setAutoWidth(true);
         appointmentGrid.addColumn(new ComponentRenderer<>(appointment -> {
-            Button select = new Button("Öffnen", event -> selectAppointment(appointment.id()));
+            Button select = new Button(I18n.t("practice.column.open"), event -> selectAppointment(appointment.id()));
             select.addThemeVariants(ButtonVariant.LUMO_TERTIARY_INLINE);
-            select.setAriaLabel("Bestandstermin von " + appointment.patientReference() + " öffnen");
+            select.setAriaLabel(I18n.t("practice.column.openAria", appointment.patientReference()));
             return select;
         })).setHeader("").setAutoWidth(true).setFlexGrow(0);
         appointmentGrid.setAllRowsVisible(true);
@@ -132,20 +176,20 @@ public class PracticeView extends Composite<Div> {
     private Div slotsPanel() {
         Div panel = new Div();
         panel.addClassName("workspace-card");
-        H2 title = new H2("Freigegebene Termine");
-        Paragraph hint = new Paragraph("Wählen Sie einen freien Termin, um passende Anfragen zu sehen.");
+        H2 title = new H2(I18n.t("practice.slots.title"));
+        Paragraph hint = new Paragraph(I18n.t("practice.slots.intro"));
         hint.addClassName("muted");
         panel.add(title, hint, slotGrid);
         return panel;
     }
 
     private void configureSlotGrid() {
-        slotGrid.addColumn(slot -> slot.appointmentType().getLabel()).setHeader("Termin").setAutoWidth(true).setFlexGrow(1);
-        slotGrid.addColumn(slot -> UiFormat.dateTime(slot.startsAt())).setHeader("Zeitpunkt").setAutoWidth(true);
-        slotGrid.addColumn(slot -> UiFormat.billing(slot.acceptedBillingTypes())).setHeader("Abrechnung").setAutoWidth(true);
-        slotGrid.addColumn(new ComponentRenderer<>(slot -> status(slot.status()))).setHeader("Status").setAutoWidth(true);
+        slotGrid.addColumn(slot -> UiFormat.appointmentType(slot.appointmentType())).setHeader(I18n.t("practice.column.appointment")).setAutoWidth(true).setFlexGrow(1);
+        slotGrid.addColumn(slot -> UiFormat.dateTime(slot.startsAt())).setHeader(I18n.t("practice.column.time")).setAutoWidth(true);
+        slotGrid.addColumn(slot -> UiFormat.billing(slot.acceptedBillingTypes())).setHeader(I18n.t("practice.column.billing")).setAutoWidth(true);
+        slotGrid.addColumn(new ComponentRenderer<>(slot -> status(slot.status()))).setHeader(I18n.t("practice.column.status")).setAutoWidth(true);
         slotGrid.addColumn(new ComponentRenderer<>(slot -> {
-            Button select = new Button("Öffnen", event -> selectSlot(slot.id()));
+            Button select = new Button(I18n.t("practice.column.open"), event -> selectSlot(slot.id()));
             select.addThemeVariants(ButtonVariant.LUMO_TERTIARY_INLINE);
             return select;
         })).setHeader("").setAutoWidth(true).setFlexGrow(0);
@@ -185,9 +229,9 @@ public class PracticeView extends Composite<Div> {
         appointmentDetail.removeAll();
         Div heading = new Div();
         heading.addClassName("detail-heading");
-        Div title = new Div(new H2(appointment.appointmentType().getLabel()),
-                new Paragraph("Bestandstermin · " + UiFormat.dateTime(appointment.startsAt())
-                        + " · " + appointment.durationMinutes() + " Minuten"));
+        Div title = new Div(new H2(UiFormat.appointmentType(appointment.appointmentType())),
+                new Paragraph(I18n.t("practice.appointment.summary", UiFormat.dateTime(appointment.startsAt()),
+                        appointment.durationMinutes())));
         heading.add(title, appointmentStatus(appointment.status()));
         appointmentDetail.add(heading, appointmentMetadata(appointment));
 
@@ -195,82 +239,84 @@ public class PracticeView extends Composite<Div> {
             if (isFuture(appointment)) {
                 appointmentDetail.add(appointmentActions(appointment));
             } else {
-                appointmentDetail.add(infoBlock("Vergangener Bestandstermin",
-                        "Vergangene Termine bleiben zur Nachvollziehbarkeit sichtbar und können nicht mehr geändert werden."));
+                appointmentDetail.add(infoBlock(I18n.t("practice.appointment.past.title"),
+                        I18n.t("practice.appointment.past.body")));
             }
         } else if (appointment.status() == PracticeAppointmentStatus.RELEASED) {
-            Div released = infoBlock("Als freier Termin veröffentlicht",
-                    "Der Ausfall wurde in die Liste der freigegebenen Portal-Termine übernommen.");
+            Div released = infoBlock(I18n.t("practice.appointment.released.title"),
+                    I18n.t("practice.appointment.released.body"));
             if (appointment.releasedSlotId() != null) {
-                Button open = new Button("Freigegebenen Termin öffnen", VaadinIcon.EXTERNAL_LINK.create(),
+                Button open = new Button(I18n.t("practice.appointment.released.open"), VaadinIcon.EXTERNAL_LINK.create(),
                         event -> openReleasedSlot(appointment.releasedSlotId()));
                 open.addThemeVariants(ButtonVariant.LUMO_PRIMARY, ButtonVariant.LUMO_SMALL);
                 released.add(open);
             }
             appointmentDetail.add(released);
         } else {
-            appointmentDetail.add(infoBlock("Bestandstermin abgesagt",
-                    "Der Termin ist abgeschlossen und kann nicht mehr bearbeitet oder freigegeben werden."));
+            appointmentDetail.add(infoBlock(I18n.t("practice.appointment.cancelled.title"),
+                    I18n.t("practice.appointment.cancelled.body")));
         }
     }
 
     private Div appointmentMetadata(PortalViews.PracticeAppointmentView appointment) {
         Div data = new Div();
         data.addClassName("metadata-grid");
-        data.add(meta("Patientenreferenz", appointment.patientReference()),
-                meta("Fachrichtung", appointment.specialty().getLabel()),
-                meta("Zeitpunkt", UiFormat.dateTime(appointment.startsAt())),
-                meta("Dauer", appointment.durationMinutes() + " Minuten"));
+        data.add(meta(I18n.t("practice.meta.patientReference"), appointment.patientReference()),
+                meta(I18n.t("practice.meta.specialty"), UiFormat.specialty(appointment.specialty())),
+                meta(I18n.t("practice.meta.time"), UiFormat.dateTime(appointment.startsAt())),
+                meta(I18n.t("practice.meta.duration"), I18n.t("practice.duration.minutes", appointment.durationMinutes())));
         if (appointment.releasedSlotStatus() != null) {
-            data.add(meta("Portal-Termin", UiFormat.slotStatus(appointment.releasedSlotStatus())));
+            data.add(meta(I18n.t("practice.meta.portalSlot"), UiFormat.slotStatus(appointment.releasedSlotStatus())));
         }
         return data;
     }
 
     private Div appointmentActions(PortalViews.PracticeAppointmentView appointment) {
-        Button edit = new Button("Bearbeiten", VaadinIcon.EDIT.create(),
+        Button edit = new Button(I18n.t("practice.action.edit"), VaadinIcon.EDIT.create(),
                 event -> openAppointmentDialog(appointment));
-        Button release = new Button("Ausfall als freien Termin freigeben", VaadinIcon.CALENDAR_CLOCK.create(),
+        Button release = new Button(I18n.t("practice.action.release"), VaadinIcon.CALENDAR_CLOCK.create(),
                 event -> openReleaseDialog(appointment));
         release.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
-        Button cancel = new Button("Bestandstermin absagen", VaadinIcon.CLOSE_CIRCLE.create(),
+        Button cancel = new Button(I18n.t("practice.action.cancel"), VaadinIcon.CLOSE_CIRCLE.create(),
                 event -> confirmAppointmentCancellation(appointment));
         cancel.addThemeVariants(ButtonVariant.LUMO_ERROR, ButtonVariant.LUMO_TERTIARY);
 
         Div actions = new Div(edit, release, cancel);
         actions.addClassName("detail-actions");
         actions.getElement().setAttribute("role", "group");
-        actions.getElement().setAttribute("aria-label", "Aktionen für diesen Bestandstermin");
+        actions.getElement().setAttribute("aria-label", I18n.t("practice.action.groupAria"));
         return actions;
     }
 
     private void openAppointmentDialog(PortalViews.PracticeAppointmentView appointment) {
         boolean editing = appointment != null;
         Dialog dialog = new Dialog();
-        dialog.setHeaderTitle(editing ? "Bestandstermin bearbeiten" : "Bestandstermin anlegen");
+        dialog.setHeaderTitle(I18n.t(editing
+                ? "practice.appointment.dialog.editTitle" : "practice.appointment.dialog.createTitle"));
         dialog.setWidth("min(46rem, calc(100vw - 2rem))");
 
-        TextField patientReference = new TextField("Patientenreferenz");
+        TextField patientReference = new TextField(I18n.t("practice.field.patientReference"));
         patientReference.setRequiredIndicatorVisible(true);
         patientReference.setMaxLength(160);
-        patientReference.setHelperText("Kürzel oder interne Referenz; keine medizinischen Angaben");
+        patientReference.setHelperText(I18n.t("practice.field.patientReference.helper"));
         patientReference.addClassName("full-span");
-        ComboBox<Specialty> specialty = new ComboBox<>("Fachrichtung");
+        ComboBox<Specialty> specialty = new ComboBox<>(I18n.t("practice.field.specialty"));
         specialty.setItems(Specialty.values());
-        specialty.setItemLabelGenerator(Specialty::getLabel);
+        specialty.setItemLabelGenerator(UiFormat::specialty);
         specialty.setRequiredIndicatorVisible(true);
-        ComboBox<AppointmentType> type = new ComboBox<>("Terminart");
+        ComboBox<AppointmentType> type = new ComboBox<>(I18n.t("practice.field.appointmentType"));
         type.setItems(AppointmentType.values());
-        type.setItemLabelGenerator(AppointmentType::getLabel);
+        type.setItemLabelGenerator(UiFormat::appointmentType);
         type.setRequiredIndicatorVisible(true);
-        DatePicker date = new DatePicker("Datum");
-        date.setLocale(UiFormat.GERMAN);
+        DatePicker date = new DatePicker(I18n.t("practice.field.date"));
+        date.setLocale(UI.getCurrent().getLocale());
         date.setMin(LocalDate.now());
         date.setRequiredIndicatorVisible(true);
-        TimePicker time = new TimePicker("Uhrzeit");
+        TimePicker time = new TimePicker(I18n.t("practice.field.time"));
+        time.setLocale(UI.getCurrent().getLocale());
         time.setStep(Duration.ofMinutes(15));
         time.setRequiredIndicatorVisible(true);
-        IntegerField duration = new IntegerField("Dauer (Minuten)");
+        IntegerField duration = new IntegerField(I18n.t("practice.field.duration"));
         duration.setMin(5);
         duration.setMax(240);
         duration.setStepButtonsVisible(true);
@@ -295,13 +341,15 @@ public class PracticeView extends Composite<Div> {
         form.addClassName("form-grid");
         dialog.add(form);
 
-        Button save = new Button(editing ? "Änderungen speichern" : "Bestandstermin anlegen", event -> {
+        Button save = new Button(I18n.t(editing
+                ? "practice.appointment.dialog.saveEdit" : "practice.appointment.dialog.saveCreate"), event -> {
             try {
                 LocalDateTime startsAt = futureDateTime(date, time);
                 PracticeAppointmentCommand command = new PracticeAppointmentCommand(
-                        requireText(patientReference.getValue(), "Patientenreferenz"),
-                        require(specialty.getValue(), "Fachrichtung"), require(type.getValue(), "Terminart"),
-                        startsAt, require(duration.getValue(), "Dauer"));
+                        requireText(patientReference.getValue(), I18n.t("practice.field.patientReference")),
+                        require(specialty.getValue(), I18n.t("practice.field.specialty")),
+                        require(type.getValue(), I18n.t("practice.field.appointmentType")),
+                        startsAt, require(duration.getValue(), I18n.t("practice.meta.duration")));
                 if (editing) {
                     service.updatePracticeAppointment(appointment.id(), command);
                     selectedAppointmentId = appointment.id();
@@ -310,13 +358,14 @@ public class PracticeView extends Composite<Div> {
                 }
                 dialog.close();
                 refresh();
-                success(editing ? "Bestandstermin wurde aktualisiert." : "Bestandstermin wurde angelegt.");
+                success(I18n.t(editing
+                        ? "practice.appointment.successUpdated" : "practice.appointment.successCreated"));
             } catch (RuntimeException exception) {
-                error(exception.getMessage());
+                error(I18n.userMessage(exception));
             }
         });
         save.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
-        Button close = new Button("Abbrechen", event -> dialog.close());
+        Button close = new Button(I18n.t("practice.common.cancel"), event -> dialog.close());
         dialog.getFooter().add(close, save);
         dialog.open();
         patientReference.focus();
@@ -324,19 +373,19 @@ public class PracticeView extends Composite<Div> {
 
     private void openReleaseDialog(PortalViews.PracticeAppointmentView appointment) {
         Dialog dialog = new Dialog();
-        dialog.setHeaderTitle("Ausfall als freien Termin freigeben");
+        dialog.setHeaderTitle(I18n.t("practice.release.title"));
         dialog.setWidth("min(42rem, calc(100vw - 2rem))");
 
-        Paragraph explanation = new Paragraph("Der Bestandstermin wird abgeschlossen und mit demselben Zeitpunkt und derselben Terminart als freier Portal-Termin veröffentlicht.");
+        Paragraph explanation = new Paragraph(I18n.t("practice.release.intro"));
         explanation.addClassName("dialog-intro");
-        MultiSelectComboBox<BillingType> billing = new MultiSelectComboBox<>("Akzeptierte Abrechnungsarten");
+        MultiSelectComboBox<BillingType> billing = new MultiSelectComboBox<>(I18n.t("practice.field.billing"));
         billing.setItems(BillingType.values());
-        billing.setItemLabelGenerator(BillingType::getLabel);
+        billing.setItemLabelGenerator(UiFormat::billingType);
         billing.setRequiredIndicatorVisible(true);
         billing.select(BillingType.STATUTORY);
-        Checkbox newPatients = new Checkbox("Neupatientinnen und Neupatienten zulassen", true);
-        TextArea costs = new TextArea("Hinweis zu möglichen Behandlungskosten");
-        costs.setPlaceholder("Leer lassen für einen passenden Standardhinweis");
+        Checkbox newPatients = new Checkbox(I18n.t("practice.field.newPatients"), true);
+        TextArea costs = new TextArea(I18n.t("practice.field.costs"));
+        costs.setPlaceholder(I18n.t("practice.field.costs.placeholder"));
         costs.setMaxLength(300);
 
         Div form = new Div(billing, newPatients, costs);
@@ -346,11 +395,11 @@ public class PracticeView extends Composite<Div> {
         costs.addClassName("full-span");
         dialog.add(explanation, form);
 
-        Button release = new Button("Freien Termin veröffentlichen", event -> {
+        Button release = new Button(I18n.t("practice.release.publish"), event -> {
             try {
                 Set<BillingType> selectedBilling = Set.copyOf(billing.getSelectedItems());
                 if (selectedBilling.isEmpty()) {
-                    throw new PortalException("Mindestens eine Abrechnungsart ist erforderlich.");
+                    throw new PortalException(I18n.t("practice.validation.billingRequired"));
                 }
                 UUID slotId = service.releasePracticeAppointment(appointment.id(), new ReleaseAppointmentCommand(
                         selectedBilling, newPatients.getValue(), costs.getValue()));
@@ -358,13 +407,13 @@ public class PracticeView extends Composite<Div> {
                 selectedSlotId = slotId;
                 dialog.close();
                 refresh();
-                success("Der Ausfall wurde als freier Termin veröffentlicht.");
+                success(I18n.t("practice.release.success"));
             } catch (RuntimeException exception) {
-                error(exception.getMessage());
+                error(I18n.userMessage(exception));
             }
         });
         release.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
-        Button close = new Button("Abbrechen", event -> dialog.close());
+        Button close = new Button(I18n.t("practice.common.cancel"), event -> dialog.close());
         dialog.getFooter().add(close, release);
         dialog.open();
         billing.focus();
@@ -372,15 +421,14 @@ public class PracticeView extends Composite<Div> {
 
     private void confirmAppointmentCancellation(PortalViews.PracticeAppointmentView appointment) {
         ConfirmDialog dialog = new ConfirmDialog();
-        dialog.setHeader("Bestandstermin absagen?");
-        dialog.setText("Der Termin von " + appointment.patientReference()
-                + " wird als abgesagt markiert und nicht als freier Termin veröffentlicht.");
+        dialog.setHeader(I18n.t("practice.cancelAppointment.header"));
+        dialog.setText(I18n.t("practice.cancelAppointment.text", appointment.patientReference()));
         dialog.setCancelable(true);
-        dialog.setCancelText("Behalten");
-        dialog.setConfirmText("Bestandstermin absagen");
+        dialog.setCancelText(I18n.t("practice.common.keep"));
+        dialog.setConfirmText(I18n.t("practice.cancelAppointment.confirm"));
         dialog.setConfirmButtonTheme("error primary");
         dialog.addConfirmListener(event -> runAction(
-                () -> service.cancelPracticeAppointment(appointment.id()), "Bestandstermin wurde abgesagt."));
+                () -> service.cancelPracticeAppointment(appointment.id()), I18n.t("practice.cancelAppointment.success")));
         dialog.open();
     }
 
@@ -400,62 +448,71 @@ public class PracticeView extends Composite<Div> {
         detail.removeAll();
         Div heading = new Div();
         heading.addClassName("detail-heading");
-        Div title = new Div(new H2(slot.appointmentType().getLabel()),
-                new Paragraph(slot.specialty().getLabel() + " · " + UiFormat.dateTime(slot.startsAt())
-                        + " · " + slot.durationMinutes() + " Minuten"));
+        Div title = new Div(new H2(UiFormat.appointmentType(slot.appointmentType())),
+                new Paragraph(I18n.t("practice.slot.summary", UiFormat.specialty(slot.specialty()),
+                        UiFormat.dateTime(slot.startsAt()), slot.durationMinutes())));
         heading.add(title, status(slot.status()));
         detail.add(heading, metadata(slot));
 
         if (slot.status() == SlotStatus.AVAILABLE) {
             renderMatches(slot);
         } else if (slot.status() == SlotStatus.OFFERED) {
-            detail.add(infoBlock("Angebot versendet",
-                    "Der Platz ist bis zur Annahme, Ablehnung oder zum Ablauf der Frist reserviert. Danach kann er erneut angeboten werden."));
+            detail.add(infoBlock(I18n.t("practice.offer.sent.title"),
+                    I18n.t("practice.offer.sent.body")));
         } else if (slot.status() == SlotStatus.BOOKED) {
-            Div booked = infoBlock("Verbindlich gebucht",
-                    "Praxisangebot und Patientenannahme liegen vor. Genau eine Portalgebühr wurde erzeugt.");
-            Button cancel = new Button("Termin durch Praxis absagen", VaadinIcon.CLOSE_CIRCLE.create(),
+            Div booked = infoBlock(I18n.t("practice.booked.title"),
+                    I18n.t("practice.booked.body"));
+            Button cancel = new Button(I18n.t("practice.booked.cancel"), VaadinIcon.CLOSE_CIRCLE.create(),
                     event -> confirmCancellation(slot));
             cancel.addThemeVariants(ButtonVariant.LUMO_ERROR, ButtonVariant.LUMO_TERTIARY);
             booked.add(cancel);
             detail.add(booked);
         } else {
-            detail.add(infoBlock("Termin abgesagt",
-                    "Die Suche des Patienten wurde wieder geöffnet. Eine bezahlte Gebühr ist zur Erstattung vorgemerkt."));
+            detail.add(infoBlock(I18n.t("practice.slot.cancelled.title"),
+                    I18n.t("practice.slot.cancelled.body")));
         }
     }
 
     private Div metadata(PortalViews.PracticeSlotView slot) {
         Div data = new Div();
         data.addClassName("metadata-grid");
-        data.add(meta("Abrechnung", UiFormat.billing(slot.acceptedBillingTypes())),
-                meta("Neupatienten", slot.acceptsNewPatients() ? "Zugelassen" : "Nicht zugelassen"),
-                meta("Kalenderquelle", slot.calendarSourceLabel()),
-                meta("Behandlungskosten", slot.treatmentCostInformation()));
+        data.add(meta(I18n.t("practice.meta.billing"), UiFormat.billing(slot.acceptedBillingTypes())),
+                meta(I18n.t("practice.meta.newPatients"), slot.acceptsNewPatients()
+                        ? I18n.t("practice.value.allowed") : I18n.t("practice.value.notAllowed")),
+                meta(I18n.t("practice.meta.calendarSource"), I18n.t("practice.calendar.title")),
+                meta(I18n.t("practice.meta.costs"), slot.treatmentCostInformation()));
         return data;
     }
 
     private void renderMatches(PortalViews.PracticeSlotView slot) {
         List<PortalViews.PracticeMatchView> matches = service.matchingRequests(slot.id());
-        H3 title = new H3("Passende offene Anfragen");
-        Paragraph privacy = new Paragraph("Älteste Anfrage zuerst. Portaltarif und Portalgebühr sind für die Auswahl bewusst nicht sichtbar.");
+        H3 title = new H3(I18n.t("practice.matches.title"));
+        Paragraph privacy = new Paragraph(I18n.t("practice.matches.privacy"));
         privacy.addClassName("muted");
         detail.add(title, privacy);
         if (matches.isEmpty()) {
-            detail.add(emptyState("Noch keine passende Anfrage", "Der Termin bleibt frei und kann später erneut geprüft werden."));
+            detail.add(emptyState(I18n.t("practice.matches.empty.title"),
+                    I18n.t("practice.matches.empty.body")));
             return;
         }
 
         Grid<PortalViews.PracticeMatchView> grid = new Grid<>(PortalViews.PracticeMatchView.class, false);
-        grid.addColumn(PortalViews.PracticeMatchView::patientDisplayName).setHeader("Patient:in").setAutoWidth(true);
-        grid.addColumn(match -> UiFormat.dateTime(match.createdAt())).setHeader("Eingang").setAutoWidth(true);
-        grid.addColumn(match -> match.location() + " · " + match.distanceKm() + " km").setHeader("Ort").setAutoWidth(true);
-        grid.addColumn(match -> match.billingType().getLabel()).setHeader("Abrechnung").setAutoWidth(true);
-        grid.addColumn(match -> formatWindows(match.windows())).setHeader("Passendes Zeitfenster").setAutoWidth(true);
-        grid.addColumn(match -> match.shortNotice() ? "Ja" : "Nein").setHeader("Kurzfristig").setAutoWidth(true);
-        grid.addColumn(match -> match.newPatient() ? "Neupatient:in" : "Bestand").setHeader("Patientenstatus").setAutoWidth(true);
+        grid.addColumn(PortalViews.PracticeMatchView::patientDisplayName).setHeader(I18n.t("practice.column.patient")).setAutoWidth(true);
+        grid.addColumn(match -> UiFormat.dateTime(match.createdAt())).setHeader(I18n.t("practice.column.received")).setAutoWidth(true);
+        grid.addColumn(match -> match.location() + " · " + match.distanceKm() + " km").setHeader(I18n.t("practice.column.location")).setAutoWidth(true);
+        grid.addColumn(match -> UiFormat.billingType(match.billingType())).setHeader(I18n.t("practice.column.billing")).setAutoWidth(true);
+        grid.addColumn(match -> match.treatmentLanguage() == null
+                        ? I18n.t("practice.language.noPreference") : UiFormat.language(match.treatmentLanguage()))
+                .setHeader(I18n.t("practice.column.language")).setAutoWidth(true);
+        grid.addColumn(match -> formatWindows(match.windows())).setHeader(I18n.t("practice.column.window")).setAutoWidth(true);
+        grid.addColumn(match -> match.shortNotice()
+                ? I18n.t("practice.value.yes") : I18n.t("practice.value.no"))
+                .setHeader(I18n.t("practice.column.shortNotice")).setAutoWidth(true);
+        grid.addColumn(match -> match.newPatient()
+                ? I18n.t("practice.value.newPatient") : I18n.t("practice.value.existingPatient"))
+                .setHeader(I18n.t("practice.column.patientStatus")).setAutoWidth(true);
         grid.addColumn(new ComponentRenderer<>(match -> {
-            Button offer = new Button("Termin anbieten", event -> confirmOffer(slot, match));
+            Button offer = new Button(I18n.t("practice.offer.button"), event -> confirmOffer(slot, match));
             offer.addThemeVariants(ButtonVariant.LUMO_PRIMARY, ButtonVariant.LUMO_SMALL);
             return offer;
         })).setHeader("").setAutoWidth(true);
@@ -467,67 +524,68 @@ public class PracticeView extends Composite<Div> {
 
     private void confirmOffer(PortalViews.PracticeSlotView slot, PortalViews.PracticeMatchView match) {
         ConfirmDialog dialog = new ConfirmDialog();
-        dialog.setHeader("Termin verbindlich anbieten?");
-        dialog.setText("Das Angebot geht an " + match.patientDisplayName() + ". Während der Angebotsfrist ist der Platz reserviert.");
+        dialog.setHeader(I18n.t("practice.offer.header"));
+        dialog.setText(I18n.t("practice.offer.text", match.patientDisplayName()));
         dialog.setCancelable(true);
-        dialog.setCancelText("Zurück");
-        dialog.setConfirmText("Angebot senden");
+        dialog.setCancelText(I18n.t("practice.common.back"));
+        dialog.setConfirmText(I18n.t("practice.offer.send"));
         dialog.addConfirmListener(event -> runAction(() -> service.offerSlot(slot.id(), match.requestId()),
-                "Angebot wurde versendet."));
+                I18n.t("practice.offer.success")));
         dialog.open();
     }
 
     private void confirmCancellation(PortalViews.PracticeSlotView slot) {
         ConfirmDialog dialog = new ConfirmDialog();
-        dialog.setHeader("Gebuchten Termin absagen?");
-        dialog.setText("Die Patientensuche wird wieder geöffnet. Die simuliert bezahlte Portalgebühr wird zur Erstattung vorgemerkt.");
+        dialog.setHeader(I18n.t("practice.cancelBooking.header"));
+        dialog.setText(I18n.t("practice.cancelBooking.text"));
         dialog.setCancelable(true);
-        dialog.setCancelText("Behalten");
-        dialog.setConfirmText("Termin absagen");
+        dialog.setCancelText(I18n.t("practice.common.keep"));
+        dialog.setConfirmText(I18n.t("practice.cancelBooking.confirm"));
         dialog.setConfirmButtonTheme("error primary");
         dialog.addConfirmListener(event -> runAction(() -> service.cancelBooking(slot.bookingId()),
-                "Termin abgesagt; Erstattung ist vorgemerkt."));
+                I18n.t("practice.cancelBooking.success")));
         dialog.open();
     }
 
     private void openCreateDialog() {
         Dialog dialog = new Dialog();
-        dialog.setHeaderTitle("Termin manuell freigeben");
+        dialog.setHeaderTitle(I18n.t("practice.createSlot.title"));
         dialog.setWidth("min(46rem, calc(100vw - 2rem))");
 
-        ComboBox<Specialty> specialty = new ComboBox<>("Fachrichtung");
+        ComboBox<Specialty> specialty = new ComboBox<>(I18n.t("practice.field.specialty"));
         specialty.setItems(Specialty.values());
-        specialty.setItemLabelGenerator(Specialty::getLabel);
+        specialty.setItemLabelGenerator(UiFormat::specialty);
         specialty.setValue(Specialty.DERMATOLOGY);
         specialty.setRequiredIndicatorVisible(true);
-        ComboBox<AppointmentType> type = new ComboBox<>("Terminart");
+        ComboBox<AppointmentType> type = new ComboBox<>(I18n.t("practice.field.appointmentType"));
         type.setItems(AppointmentType.values());
-        type.setItemLabelGenerator(AppointmentType::getLabel);
+        type.setItemLabelGenerator(UiFormat::appointmentType);
         type.setValue(AppointmentType.SKIN_CANCER_SCREENING);
         type.setRequiredIndicatorVisible(true);
-        DatePicker date = new DatePicker("Datum");
-        date.setLocale(UiFormat.GERMAN);
+        DatePicker date = new DatePicker(I18n.t("practice.field.date"));
+        date.setLocale(UI.getCurrent().getLocale());
         date.setMin(LocalDate.now());
         date.setValue(LocalDate.now().plusDays(1));
         date.setRequiredIndicatorVisible(true);
-        TimePicker time = new TimePicker("Uhrzeit");
+        TimePicker time = new TimePicker(I18n.t("practice.field.time"));
+        time.setLocale(UI.getCurrent().getLocale());
         time.setStep(Duration.ofMinutes(15));
         time.setValue(LocalTime.of(10, 30));
         time.setRequiredIndicatorVisible(true);
-        IntegerField duration = new IntegerField("Dauer (Minuten)");
+        IntegerField duration = new IntegerField(I18n.t("practice.field.duration"));
         duration.setMin(5);
         duration.setMax(240);
         duration.setStepButtonsVisible(true);
         duration.setValue(20);
         duration.setRequiredIndicatorVisible(true);
-        MultiSelectComboBox<BillingType> billing = new MultiSelectComboBox<>("Akzeptierte Abrechnungsarten");
+        MultiSelectComboBox<BillingType> billing = new MultiSelectComboBox<>(I18n.t("practice.field.billing"));
         billing.setItems(BillingType.values());
-        billing.setItemLabelGenerator(BillingType::getLabel);
+        billing.setItemLabelGenerator(UiFormat::billingType);
         billing.select(BillingType.STATUTORY);
         billing.setRequiredIndicatorVisible(true);
-        Checkbox newPatients = new Checkbox("Neupatientinnen und Neupatienten zulassen", true);
-        TextArea costs = new TextArea("Hinweis zu möglichen Behandlungskosten");
-        costs.setPlaceholder("Leer lassen für einen passenden Standardhinweis");
+        Checkbox newPatients = new Checkbox(I18n.t("practice.field.newPatients"), true);
+        TextArea costs = new TextArea(I18n.t("practice.field.costs"));
+        costs.setPlaceholder(I18n.t("practice.field.costs.placeholder"));
         costs.setMaxLength(300);
 
         Div form = new Div(specialty, type, date, time, duration, billing, newPatients, costs);
@@ -537,23 +595,26 @@ public class PracticeView extends Composite<Div> {
         newPatients.addClassName("full-span");
         dialog.add(form);
 
-        Button save = new Button("Termin freigeben", event -> {
+        Button save = new Button(I18n.t("practice.createSlot.save"), event -> {
             try {
-                LocalDateTime startsAt = LocalDateTime.of(require(date.getValue(), "Datum"), require(time.getValue(), "Uhrzeit"));
+                LocalDateTime startsAt = LocalDateTime.of(
+                        require(date.getValue(), I18n.t("practice.field.date")),
+                        require(time.getValue(), I18n.t("practice.field.time")));
                 service.createSlot(new SlotCommand(
-                        require(specialty.getValue(), "Fachrichtung"), require(type.getValue(), "Terminart"), startsAt,
-                        require(duration.getValue(), "Dauer"), Set.copyOf(billing.getSelectedItems()),
+                        require(specialty.getValue(), I18n.t("practice.field.specialty")),
+                        require(type.getValue(), I18n.t("practice.field.appointmentType")), startsAt,
+                        require(duration.getValue(), I18n.t("practice.meta.duration")), Set.copyOf(billing.getSelectedItems()),
                         newPatients.getValue(), costs.getValue()));
                 dialog.close();
                 selectedSlotId = null;
                 refresh();
-                success("Termin wurde im lokalen Demo-Kalender freigegeben.");
+                success(I18n.t("practice.createSlot.success"));
             } catch (RuntimeException exception) {
-                error(exception.getMessage());
+                error(I18n.userMessage(exception));
             }
         });
         save.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
-        Button close = new Button("Abbrechen", event -> dialog.close());
+        Button close = new Button(I18n.t("practice.common.cancel"), event -> dialog.close());
         dialog.getFooter().add(close, save);
         dialog.open();
     }
@@ -564,7 +625,7 @@ public class PracticeView extends Composite<Div> {
             refresh();
             success(successMessage);
         } catch (PortalException exception) {
-            error(exception.getMessage());
+            error(I18n.userMessage(exception));
         }
     }
 
@@ -585,9 +646,9 @@ public class PracticeView extends Composite<Div> {
             case CANCELLED -> StatusBadge.Tone.DANGER;
         };
         String label = switch (status) {
-            case SCHEDULED -> "Geplant";
-            case RELEASED -> "Freigegeben";
-            case CANCELLED -> "Abgesagt";
+            case SCHEDULED -> I18n.t("practice.status.scheduled");
+            case RELEASED -> I18n.t("practice.status.released");
+            case CANCELLED -> I18n.t("practice.status.cancelled");
         };
         return StatusBadge.of(label, tone);
     }
@@ -598,9 +659,10 @@ public class PracticeView extends Composite<Div> {
 
     private LocalDateTime futureDateTime(DatePicker date, TimePicker time) {
         LocalDateTime startsAt = LocalDateTime.of(
-                require(date.getValue(), "Datum"), require(time.getValue(), "Uhrzeit"));
+                require(date.getValue(), I18n.t("practice.field.date")),
+                require(time.getValue(), I18n.t("practice.field.time")));
         if (!startsAt.isAfter(LocalDateTime.now())) {
-            throw new PortalException("Der Bestandstermin muss in der Zukunft liegen.");
+            throw new PortalException(I18n.t("practice.validation.future"));
         }
         return startsAt;
     }
@@ -613,8 +675,8 @@ public class PracticeView extends Composite<Div> {
 
     private String formatWindows(List<AvailabilityWindow> windows) {
         return String.join("; ", windows.stream()
-                .map(window -> window.getStart().format(UiFormat.DATE_TIME)
-                        + " bis " + window.getEnd().format(UiFormat.TIME) + " Uhr")
+                .map(window -> I18n.t("practice.window.range",
+                        UiFormat.dateTime(window.getStart()), UiFormat.time(window.getEnd().toLocalTime())))
                 .toList());
     }
 
@@ -631,13 +693,13 @@ public class PracticeView extends Composite<Div> {
     }
 
     private <T> T require(T value, String label) {
-        if (value == null) throw new PortalException(label + " ist erforderlich.");
+        if (value == null) throw new PortalException(I18n.t("practice.validation.required", label));
         return value;
     }
 
     private String requireText(String value, String label) {
         if (value == null || value.isBlank()) {
-            throw new PortalException(label + " ist erforderlich.");
+            throw new PortalException(I18n.t("practice.validation.required", label));
         }
         return value.strip();
     }
@@ -654,7 +716,7 @@ public class PracticeView extends Composite<Div> {
     }
 
     private void error(String message) {
-        Notification notification = Notification.show(message == null ? "Die Aktion konnte nicht ausgeführt werden." : message,
+        Notification notification = Notification.show(message == null ? I18n.t("practice.error.fallback") : message,
                 5000, Notification.Position.TOP_CENTER);
         notification.addThemeVariants(NotificationVariant.LUMO_ERROR);
     }

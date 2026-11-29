@@ -1,0 +1,107 @@
+package com.kiefer.arzttermin.ui.i18n;
+
+import com.kiefer.arzttermin.domain.SupportedLanguage;
+import com.vaadin.flow.component.UI;
+import com.vaadin.flow.server.VaadinSession;
+
+import java.text.MessageFormat;
+import java.util.List;
+import java.util.Locale;
+import java.util.MissingResourceException;
+import java.util.ResourceBundle;
+
+/** Shared translation and locale handling for the Vaadin UI. */
+public final class I18n {
+
+    public static final String SESSION_LANGUAGE_ATTRIBUTE = "terminfinder.interface-language";
+
+    private static final List<String> BUNDLE_NAMES = List.of(
+            "i18n.common",
+            "i18n.patient",
+            "i18n.practice",
+            "i18n.staff");
+
+    private I18n() {
+    }
+
+    public static String t(String key, Object... arguments) {
+        return translate(key, currentLocale(), arguments);
+    }
+
+    /** Keeps detailed legacy German messages while avoiding German error text in other locales. */
+    public static String userMessage(Throwable throwable) {
+        if (currentLanguage() == SupportedLanguage.GERMAN
+                && throwable != null
+                && throwable.getMessage() != null
+                && !throwable.getMessage().isBlank()) {
+            return throwable.getMessage();
+        }
+        return t("common.action_failed");
+    }
+
+    public static String translate(String key, Locale locale, Object... arguments) {
+        Locale effectiveLocale = SupportedLanguage.fromLocale(locale).toLocale();
+        String pattern = findPattern(key, effectiveLocale);
+        if (arguments == null || arguments.length == 0) {
+            return pattern;
+        }
+        return new MessageFormat(pattern, effectiveLocale).format(arguments);
+    }
+
+    public static Locale currentLocale() {
+        UI ui = UI.getCurrent();
+        return ui == null ? SupportedLanguage.GERMAN.toLocale() : ui.getLocale();
+    }
+
+    public static SupportedLanguage currentLanguage() {
+        return SupportedLanguage.fromLocale(currentLocale());
+    }
+
+    public static void changeLanguage(SupportedLanguage language) {
+        UI ui = UI.getCurrent();
+        if (ui == null || language == null) {
+            return;
+        }
+        VaadinSession session = ui.getSession();
+        session.setAttribute(SESSION_LANGUAGE_ATTRIBUTE, language.name());
+        session.setLocale(language.toLocale());
+        applyToUi(ui, language);
+        ui.getPage().reload();
+    }
+
+    public static SupportedLanguage sessionLanguage(UI ui) {
+        Object stored = ui.getSession().getAttribute(SESSION_LANGUAGE_ATTRIBUTE);
+        if (stored instanceof String name) {
+            try {
+                return SupportedLanguage.valueOf(name);
+            } catch (IllegalArgumentException ignored) {
+                // Fall back to the browser/UI locale below.
+            }
+        }
+        return SupportedLanguage.fromLocale(ui.getLocale());
+    }
+
+    public static void applyToUi(UI ui, SupportedLanguage language) {
+        ui.getSession().setLocale(language.toLocale());
+        ui.setLocale(language.toLocale());
+        ui.getElement().setAttribute("lang", language.getLanguageTag());
+        ui.getElement().setAttribute("dir", language.isRtl() ? "rtl" : "ltr");
+        ui.getPage().executeJs(
+                "document.documentElement.lang = $0; document.documentElement.dir = $1;",
+                language.getLanguageTag(), language.isRtl() ? "rtl" : "ltr");
+    }
+
+    private static String findPattern(String key, Locale locale) {
+        for (String bundleName : BUNDLE_NAMES) {
+            try {
+                ResourceBundle bundle = ResourceBundle.getBundle(bundleName, locale);
+                if (bundle.containsKey(key)) {
+                    return bundle.getString(key);
+                }
+            } catch (MissingResourceException ignored) {
+                // Feature-specific bundles are optional while a view is not present.
+            }
+        }
+        return key;
+    }
+}

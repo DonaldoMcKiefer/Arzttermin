@@ -19,12 +19,12 @@ public interface AppointmentSlotRepository extends JpaRepository<AppointmentSlot
     @Query("select slot from AppointmentSlot slot where slot.id = :id")
     Optional<AppointmentSlot> findByIdForUpdate(@Param("id") UUID id);
 
-    @EntityGraph(attributePaths = {"practice", "acceptedBillingTypes"})
+    @EntityGraph(attributePaths = {"practice", "practice.treatmentLanguages", "acceptedBillingTypes"})
     List<AppointmentSlot> findByPractice_UsernameOrderByStartAtDesc(String username);
 
-    @EntityGraph(attributePaths = {"practice", "acceptedBillingTypes"})
+    @EntityGraph(attributePaths = {"practice", "practice.treatmentLanguages", "acceptedBillingTypes"})
     Optional<AppointmentSlot> findByIdAndPractice_Username(UUID id, String username);
 
-    @EntityGraph(attributePaths = {"practice", "acceptedBillingTypes"})
+    @EntityGraph(attributePaths = {"practice", "practice.treatmentLanguages", "acceptedBillingTypes"})
     List<AppointmentSlot> findByStatusOrderByStartAtAsc(SlotStatus status);
 }

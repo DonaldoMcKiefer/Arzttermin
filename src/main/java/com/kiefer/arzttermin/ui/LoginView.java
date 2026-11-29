@@ -1,5 +1,7 @@
 package com.kiefer.arzttermin.ui;
 
+import com.kiefer.arzttermin.ui.i18n.I18n;
+import com.kiefer.arzttermin.ui.i18n.LanguageSelector;
 import com.vaadin.flow.component.Composite;
 import com.vaadin.flow.component.UI;
 import com.vaadin.flow.component.html.Div;
@@ -10,7 +12,7 @@ import com.vaadin.flow.component.login.LoginForm;
 import com.vaadin.flow.component.login.LoginI18n;
 import com.vaadin.flow.router.BeforeEnterEvent;
 import com.vaadin.flow.router.BeforeEnterObserver;
-import com.vaadin.flow.router.PageTitle;
+import com.vaadin.flow.router.HasDynamicTitle;
 import com.vaadin.flow.router.Route;
 import com.vaadin.flow.server.auth.AnonymousAllowed;
 import org.springframework.security.core.Authentication;
@@ -19,9 +21,8 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import java.util.List;
 
 @Route("login")
-@PageTitle("Anmelden | Terminfinder Demo")
 @AnonymousAllowed
-public class LoginView extends Composite<Div> implements BeforeEnterObserver {
+public class LoginView extends Composite<Div> implements BeforeEnterObserver, HasDynamicTitle {
 
     private final LoginForm loginForm = new LoginForm();
 
@@ -29,37 +30,40 @@ public class LoginView extends Composite<Div> implements BeforeEnterObserver {
         Div page = getContent();
         page.addClassName("login-page");
 
+        Div languageSwitcher = new Div(new LanguageSelector());
+        languageSwitcher.addClassName("login-language-switcher");
+
         Div introduction = new Div();
         introduction.addClassName("login-introduction");
         introduction.add(createBrand(),
-                new H1("Kurzfristig zum passenden Arzttermin"),
-                new Paragraph("Patientinnen und Patienten suchen einmal. Praxen vergeben frei gewordene Termine gezielt und fair."),
+                new H1(I18n.t("login.hero.title")),
+                new Paragraph(I18n.t("login.hero.copy")),
                 createDemoNotice());
 
         Div signInCard = new Div();
         signInCard.addClassName("login-card");
-        H2 title = new H2("Willkommen zurück");
-        Paragraph subtitle = new Paragraph("Melden Sie sich mit einem der Demo-Zugänge an.");
+        H2 title = new H2(I18n.t("login.welcome"));
+        Paragraph subtitle = new Paragraph(I18n.t("login.subtitle"));
         subtitle.addClassName("muted");
 
         configureLoginForm();
         signInCard.add(title, subtitle, loginForm, createAccountList());
 
-        page.add(introduction, signInCard);
+        page.add(languageSwitcher, introduction, signInCard);
     }
 
     private void configureLoginForm() {
         LoginI18n i18n = new LoginI18n();
         LoginI18n.Form form = new LoginI18n.Form();
         form.setTitle("");
-        form.setUsername("Benutzername");
-        form.setPassword("Passwort");
-        form.setSubmit("Sicher anmelden");
-        form.setForgotPassword("Passwort vergessen");
+        form.setUsername(I18n.t("login.username"));
+        form.setPassword(I18n.t("login.password"));
+        form.setSubmit(I18n.t("login.submit"));
+        form.setForgotPassword(I18n.t("login.forgot"));
 
         LoginI18n.ErrorMessage error = new LoginI18n.ErrorMessage();
-        error.setTitle("Anmeldung fehlgeschlagen");
-        error.setMessage("Bitte prüfen Sie Benutzername und Passwort.");
+        error.setTitle(I18n.t("login.error.title"));
+        error.setMessage(I18n.t("login.error.message"));
 
         i18n.setForm(form);
         i18n.setErrorMessage(error);
@@ -83,9 +87,9 @@ public class LoginView extends Composite<Div> implements BeforeEnterObserver {
     private Div createDemoNotice() {
         Div notice = new Div();
         notice.addClassName("demo-notice");
-        Div label = new Div("LOKALE DEMO");
+        Div label = new Div(I18n.t("demo.label"));
         label.addClassName("demo-label");
-        Paragraph copy = new Paragraph("Alle Personen, Praxen und Termine sind synthetisch. Es werden keine echten Gesundheitsdaten verarbeitet.");
+        Paragraph copy = new Paragraph(I18n.t("demo.notice"));
         notice.add(label, copy);
         return notice;
     }
@@ -93,15 +97,15 @@ public class LoginView extends Composite<Div> implements BeforeEnterObserver {
     private Div createAccountList() {
         Div wrapper = new Div();
         wrapper.addClassName("demo-accounts");
-        Paragraph password = new Paragraph("Passwort für alle Konten: ");
+        Paragraph password = new Paragraph(I18n.t("demo.password") + " ");
         password.add(new com.vaadin.flow.component.html.Span("demo"));
         password.addClassName("demo-password");
         wrapper.add(password);
 
         List.of(
-                new DemoAccount("Patientin · automatisch", "patient.anna"),
-                new DemoAccount("Patient · persönlich", "patient.ben"),
-                new DemoAccount("Patientin · weiterer Fall", "patient.clara"),
+                new DemoAccount(I18n.t("demo.account.patient.auto"), "patient.anna"),
+                new DemoAccount(I18n.t("demo.account.patient.personal"), "patient.ben"),
+                new DemoAccount(I18n.t("demo.account.patient.other"), "patient.clara"),
                 new DemoAccount("Hautarztpraxis", "praxis.haut"),
                 new DemoAccount("Dermatologie Friedrichstraße", "praxis.derma.friedrich"),
                 new DemoAccount("Hautzentrum Invalidenstraße", "praxis.derma.invaliden"),
@@ -111,7 +115,7 @@ public class LoginView extends Composite<Div> implements BeforeEnterObserver {
                 new DemoAccount("Augenärzte Mitte", "praxis.augen.mitte"),
                 new DemoAccount("HNO Prenzlauer Tor", "praxis.hno.prenzlauer"),
                 new DemoAccount("Hausarztzentrum Friedrichstraße", "praxis.hausarzt.friedrich"),
-                new DemoAccount("Portalteam", "portal.mia")
+                new DemoAccount(I18n.t("demo.account.staff"), "portal.mia")
         ).forEach(account -> wrapper.add(createAccountRow(account)));
         return wrapper;
     }
@@ -126,7 +130,7 @@ public class LoginView extends Composite<Div> implements BeforeEnterObserver {
         row.add(description, username);
         row.getElement().setAttribute("role", "button");
         row.getElement().setAttribute("tabindex", "0");
-        row.getElement().setAttribute("aria-label", account.username() + " in das Benutzerfeld übernehmen");
+        row.getElement().setAttribute("aria-label", I18n.t("demo.account.fill", account.username()));
         row.addClickListener(event -> fillUsername(account.username()));
         row.getElement().addEventListener("keydown", event -> fillUsername(account.username()))
                 .setFilter("event.key === 'Enter' || event.key === ' '");
@@ -150,6 +154,11 @@ public class LoginView extends Composite<Div> implements BeforeEnterObserver {
                 && !"anonymousUser".equals(authentication.getName())) {
             event.forwardTo("");
         }
+    }
+
+    @Override
+    public String getPageTitle() {
+        return I18n.t("login.title");
     }
 
     private record DemoAccount(String description, String username) {

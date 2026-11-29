@@ -9,11 +9,13 @@ import com.kiefer.arzttermin.domain.OfferStatus;
 import com.kiefer.arzttermin.domain.SearchRequestStatus;
 import com.kiefer.arzttermin.domain.ServiceTier;
 import com.kiefer.arzttermin.domain.Specialty;
+import com.kiefer.arzttermin.domain.SupportedLanguage;
 import com.kiefer.arzttermin.service.PortalException;
 import com.kiefer.arzttermin.service.PortalWorkflowService;
 import com.kiefer.arzttermin.service.dto.PortalViews;
 import com.kiefer.arzttermin.service.dto.SearchRequestCommand;
 import com.kiefer.arzttermin.ui.component.StatusBadge;
+import com.kiefer.arzttermin.ui.i18n.I18n;
 import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.Composite;
 import com.vaadin.flow.component.button.Button;
@@ -38,49 +40,44 @@ import com.vaadin.flow.component.radiobutton.RadioButtonGroup;
 import com.vaadin.flow.component.textfield.IntegerField;
 import com.vaadin.flow.component.textfield.TextField;
 import com.vaadin.flow.component.timepicker.TimePicker;
-import com.vaadin.flow.router.PageTitle;
+import com.vaadin.flow.router.HasDynamicTitle;
 import com.vaadin.flow.router.Route;
 import jakarta.annotation.security.RolesAllowed;
 
-import java.text.NumberFormat;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
-import java.util.Locale;
+import java.util.stream.Collectors;
+
+import static com.kiefer.arzttermin.ui.i18n.I18n.t;
 
 @Route(value = "patient", layout = MainLayout.class)
-@PageTitle("Meine Terminsuche | Terminfinder Demo")
 @RolesAllowed("PATIENT")
 @CssImport("./themes/terminfinder/views/patient-view.css")
-public class PatientView extends Composite<Div> {
-
-    private static final Locale GERMAN = Locale.GERMANY;
-    private static final DateTimeFormatter DATE_TIME = DateTimeFormatter
-            .ofPattern("EEEE, d. MMMM yyyy 'um' HH:mm 'Uhr'", GERMAN);
-    private static final DateTimeFormatter SHORT_DATE_TIME = DateTimeFormatter
-            .ofPattern("dd.MM.yyyy, HH:mm 'Uhr'", GERMAN);
-    private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd.MM.yyyy", GERMAN);
+public class PatientView extends Composite<Div> implements HasDynamicTitle {
 
     private final PortalWorkflowService workflow;
 
-    private final ComboBox<Specialty> specialty = new ComboBox<>("Fachrichtung");
-    private final ComboBox<AppointmentType> appointmentType = new ComboBox<>("Terminart");
-    private final TextField city = new TextField("Ort (oder PLZ)");
-    private final TextField postalCode = new TextField("Postleitzahl (oder Ort)");
-    private final IntegerField radius = new IntegerField("Suchradius");
-    private final Checkbox shortNotice = new Checkbox("Ich kann auch sehr kurzfristig erscheinen");
-    private final Checkbox newPatient = new Checkbox("Ich bin Neupatientin oder Neupatient in der Praxis");
+    private final ComboBox<Specialty> specialty = new ComboBox<>(t("patient.form.specialty"));
+    private final ComboBox<AppointmentType> appointmentType = new ComboBox<>(t("patient.form.appointment_type"));
+    private final ComboBox<SupportedLanguage> treatmentLanguage =
+            new ComboBox<>(t("patient.form.treatment_language"));
+    private final TextField city = new TextField(t("patient.form.city"));
+    private final TextField postalCode = new TextField(t("patient.form.postal_code"));
+    private final IntegerField radius = new IntegerField(t("patient.form.radius"));
+    private final Checkbox shortNotice = new Checkbox(t("patient.form.short_notice"));
+    private final Checkbox newPatient = new Checkbox(t("patient.form.new_patient"));
     private final RadioButtonGroup<BillingType> billingType = new RadioButtonGroup<>();
     private final RadioButtonGroup<ServiceTier> serviceTier = new RadioButtonGroup<>();
-    private final DatePicker neededBy = new DatePicker("Termin benötigt bis (optional)");
+    private final DatePicker neededBy = new DatePicker(t("patient.form.needed_by"));
     private final Div windowsContainer = new Div();
     private final List<WindowRow> windowRows = new ArrayList<>();
-    private final Button addWindowButton = new Button("Weiteres Zeitfenster", VaadinIcon.PLUS.create());
-    private final Button createRequestButton = new Button("Suche verbindlich starten", VaadinIcon.SEARCH.create());
+    private final Button addWindowButton = new Button(t("patient.form.add_window"), VaadinIcon.PLUS.create());
+    private final Button createRequestButton = new Button(t("patient.form.submit"), VaadinIcon.SEARCH.create());
     private final Div costPreview = new Div();
 
     private final Div availabilitiesContent = new Div();
@@ -103,16 +100,21 @@ public class PatientView extends Composite<Div> {
         refreshData();
     }
 
+    @Override
+    public String getPageTitle() {
+        return t("patient.page.title");
+    }
+
     private Component createPageHeader() {
         Div copy = new Div();
-        Div eyebrow = new Div("PATIENTENBEREICH · LOKALE DEMO");
+        Div eyebrow = new Div(t("patient.header.eyebrow"));
         eyebrow.addClassName("eyebrow");
-        H1 title = new H1("Meine Terminsuche");
-        Paragraph intro = new Paragraph("Einmal anfragen und ein passendes Angebot direkt von einer Praxis erhalten.");
+        H1 title = new H1(t("patient.header.title"));
+        Paragraph intro = new Paragraph(t("patient.header.intro"));
         intro.addClassName("page-lead");
         copy.add(eyebrow, title, intro);
 
-        Button reload = new Button("Aktualisieren", VaadinIcon.REFRESH.create());
+        Button reload = new Button(t("patient.action.refresh"), VaadinIcon.REFRESH.create());
         reload.addClassName("refresh-button");
         reload.addClickListener(event -> refreshData());
 
@@ -129,17 +131,17 @@ public class PatientView extends Composite<Div> {
         heading.addClassName("section-heading");
         Div icon = iconTile(VaadinIcon.SEARCH);
         Div text = new Div();
-        H2 title = new H2("Neue Suchanfrage");
-        Paragraph subtitle = new Paragraph("Ihre Anfrage bleibt aktiv, bis Sie ein passendes Praxisangebot buchen.");
+        H2 title = new H2(t("patient.search.title"));
+        Paragraph subtitle = new Paragraph(t("patient.search.subtitle"));
         text.add(title, subtitle);
         heading.add(icon, text);
 
-        Div basics = new Div(specialty, appointmentType, city, postalCode, radius);
+        Div basics = new Div(specialty, appointmentType, treatmentLanguage, city, postalCode, radius);
         basics.addClassNames("patient-form-grid", "patient-basics-grid");
 
         Div availability = formSection(
-                "Wann können Sie?",
-                "Mindestens ein Zeitfenster ist erforderlich. Der angebotene Termin muss vollständig darin liegen.",
+                t("patient.search.availability.title"),
+                t("patient.search.availability.subtitle"),
                 windowsContainer, addWindowButton);
 
         Div flexibility = new Div(shortNotice, newPatient);
@@ -147,16 +149,16 @@ public class PatientView extends Composite<Div> {
         availability.add(flexibility);
 
         Div billing = formSection(
-                "Wie soll die Behandlung abgerechnet werden?",
-                "Diese Auswahl gilt nur für diese Suchanfrage – unabhängig von Ihrem Versicherungsstatus.",
+                t("patient.search.billing.title"),
+                t("patient.search.billing.subtitle"),
                 billingType);
         billing.addClassName("required-section");
 
         Div tariffFields = new Div(serviceTier, neededBy);
         tariffFields.addClassName("tariff-fields");
         Div tariff = formSection(
-                "Welchen Suchservice wünschen Sie?",
-                "Beide Portalgebühren entstehen ausschließlich bei erfolgreicher Buchung. Der Tarif ändert weder die Reihenfolge noch die medizinische Priorität.",
+                t("patient.search.service.title"),
+                t("patient.search.service.subtitle"),
                 tariffFields);
 
         costPreview.addClassName("cost-preview");
@@ -174,17 +176,17 @@ public class PatientView extends Composite<Div> {
         bookingsContent.addClassName("patient-card-list");
 
         Div availabilities = resultSection(
-                "Passende freie Termine",
-                "Unverbindliche Vorschau für Ihre offenen Suchen – die Praxis entscheidet weiterhin, wem sie einen Termin anbietet.",
+                t("patient.results.availabilities.title"),
+                t("patient.results.availabilities.subtitle"),
                 VaadinIcon.CALENDAR, availabilityCount, availabilitiesContent);
         Div requests = resultSection(
-                "Meine Anfragen", "Alle laufenden und abgeschlossenen Suchen.",
+                t("patient.results.requests.title"), t("patient.results.requests.subtitle"),
                 VaadinIcon.CLIPBOARD_TEXT, requestCount, requestsContent);
         Div offers = resultSection(
-                "Praxisangebote", "Offene Angebote können Sie innerhalb der angezeigten Frist annehmen oder ablehnen.",
+                t("patient.results.offers.title"), t("patient.results.offers.subtitle"),
                 VaadinIcon.CALENDAR_CLOCK, offerCount, offersContent);
         Div bookings = resultSection(
-                "Buchungen & Gebühren", "Erst mit Ihrer Annahme wird die Buchung bestätigt und die Portalgebühr fällig.",
+                t("patient.results.bookings.title"), t("patient.results.bookings.subtitle"),
                 VaadinIcon.CHECK_CIRCLE, bookingCount, bookingsContent);
 
         Div results = new Div(availabilities, offers, bookings, requests);
@@ -211,29 +213,35 @@ public class PatientView extends Composite<Div> {
 
     private void configureFields() {
         specialty.setItems(Specialty.values());
-        specialty.setItemLabelGenerator(Specialty::getLabel);
+        specialty.setItemLabelGenerator(UiFormat::specialty);
         specialty.setRequiredIndicatorVisible(true);
-        specialty.setPlaceholder("Bitte auswählen");
+        specialty.setPlaceholder(t("patient.form.select_placeholder"));
 
         appointmentType.setItems(AppointmentType.values());
-        appointmentType.setItemLabelGenerator(AppointmentType::getLabel);
+        appointmentType.setItemLabelGenerator(UiFormat::appointmentType);
         appointmentType.setRequiredIndicatorVisible(true);
-        appointmentType.setPlaceholder("Bitte auswählen");
+        appointmentType.setPlaceholder(t("patient.form.select_placeholder"));
 
-        city.setPlaceholder("z. B. Berlin");
-        city.setValue("Berlin");
+        treatmentLanguage.setItems(SupportedLanguage.values());
+        treatmentLanguage.setItemLabelGenerator(UiFormat::language);
+        treatmentLanguage.setPlaceholder(t("patient.form.treatment_language.none"));
+        treatmentLanguage.setHelperText(t("patient.form.treatment_language.helper"));
+        treatmentLanguage.setClearButtonVisible(true);
+
+        city.setPlaceholder(t("patient.form.city.placeholder"));
+        city.setValue(t("patient.form.city.default"));
         city.setMaxLength(80);
         city.setClearButtonVisible(true);
-        city.setHelperText("Lokaler Pilot mit synthetischen Berliner Ortsdaten");
+        city.setHelperText(t("patient.form.city.helper"));
 
-        postalCode.setPlaceholder("z. B. 10115");
+        postalCode.setPlaceholder(t("patient.form.postal_code.placeholder"));
         postalCode.setValue("10115");
         postalCode.setAllowedCharPattern("[0-9]");
         postalCode.setPattern("[0-9]{5}");
         postalCode.setMinLength(5);
         postalCode.setMaxLength(5);
         postalCode.setClearButtonVisible(true);
-        postalCode.setHelperText("Exakt hinterlegt: 10115, 10117, 10119 und 10999");
+        postalCode.setHelperText(t("patient.form.postal_code.helper"));
 
         radius.setRequiredIndicatorVisible(true);
         radius.setMin(1);
@@ -241,23 +249,21 @@ public class PatientView extends Composite<Div> {
         radius.setStep(5);
         radius.setStepButtonsVisible(true);
         radius.setValue(20);
-        radius.setSuffixComponent(new Span("km"));
+        radius.setSuffixComponent(new Span(t("patient.unit.km")));
 
-        shortNotice.setHelperText("Damit passen auch Termine in weniger als 48 Stunden.");
+        shortNotice.setHelperText(t("patient.form.short_notice.helper"));
         newPatient.setValue(true);
 
-        billingType.setLabel("Abrechnungsart");
+        billingType.setLabel(t("patient.form.billing_type"));
         billingType.setItems(BillingType.values());
-        billingType.setItemLabelGenerator(BillingType::getLabel);
+        billingType.setItemLabelGenerator(UiFormat::billingType);
         billingType.setRequiredIndicatorVisible(true);
         billingType.addValueChangeListener(event -> updateCostPreview());
 
-        serviceTier.setLabel("Portalservice");
+        serviceTier.setLabel(t("patient.form.service_tier"));
         serviceTier.setItems(ServiceTier.values());
-        serviceTier.setItemLabelGenerator(tier -> switch (tier) {
-            case AUTOMATIC_5 -> "Automatische Suche · 5 € bei Buchung";
-            case PERSONAL_25 -> "Persönliche Suche · 25 € bei Buchung";
-        });
+        serviceTier.setItemLabelGenerator(tier -> t("patient.form.service_tier.option",
+                UiFormat.serviceTier(tier), UiFormat.euros(tier.getFeeCents())));
         serviceTier.setRequiredIndicatorVisible(true);
         serviceTier.setValue(ServiceTier.AUTOMATIC_5);
         serviceTier.addValueChangeListener(event -> {
@@ -269,11 +275,11 @@ public class PatientView extends Composite<Div> {
             updateCostPreview();
         });
 
-        neededBy.setLocale(GERMAN);
+        neededBy.setLocale(I18n.currentLocale());
         neededBy.setMin(LocalDate.now());
         neededBy.setClearButtonVisible(true);
         neededBy.setVisible(false);
-        neededBy.setHelperText("Das Portalteam berücksichtigt dieses Wunschdatum bei der Kontaktaufnahme.");
+        neededBy.setHelperText(t("patient.form.needed_by.helper"));
 
         windowsContainer.addClassName("availability-windows");
         addWindowButton.addClassName("add-window-button");
@@ -306,7 +312,7 @@ public class PatientView extends Composite<Div> {
 
     private void createRequest() {
         if (!validateForm()) {
-            showError("Bitte prüfen Sie die markierten Pflichtfelder und Zeitfenster.");
+            showError(t("patient.validation.form"));
             return;
         }
 
@@ -314,18 +320,18 @@ public class PatientView extends Composite<Div> {
         SearchRequestCommand command = new SearchRequestCommand(
                 specialty.getValue(), appointmentType.getValue(), city.getValue(), postalCode.getValue(),
                 radius.getValue(), windows, shortNotice.getValue(), newPatient.getValue(),
-                billingType.getValue(), serviceTier.getValue(), neededBy.getValue());
+                treatmentLanguage.getValue(), billingType.getValue(), serviceTier.getValue(), neededBy.getValue());
 
         createRequestButton.setEnabled(false);
         try {
             workflow.createSearchRequest(command);
             Notification notification = Notification.show(
-                    "Ihre Suchanfrage wurde gestartet. Eine Gebühr entsteht erst bei bestätigter Buchung.",
+                    t("patient.notification.request_created"),
                     5_000, Notification.Position.TOP_CENTER);
             notification.addThemeVariants(NotificationVariant.LUMO_SUCCESS);
             refreshData();
         } catch (PortalException | IllegalArgumentException exception) {
-            showError(exception.getMessage());
+            showError(null);
         } finally {
             createRequestButton.setEnabled(true);
         }
@@ -363,21 +369,22 @@ public class PatientView extends Composite<Div> {
 
         Div portal = new Div();
         portal.addClassName("cost-preview-item");
-        Span portalLabel = new Span("Portalgebühr");
+        Span portalLabel = new Span(t("patient.cost.portal_fee"));
         portalLabel.addClassName("cost-label");
-        Span portalValue = new Span(tier == null ? "Bitte Tarif wählen" : money(tier.getFeeCents()));
+        Span portalValue = new Span(tier == null
+                ? t("patient.cost.choose_tier") : UiFormat.euros(tier.getFeeCents()));
         portalValue.addClassName("cost-value");
-        Span portalHint = new Span("Nur bei erfolgreicher Buchung");
+        Span portalHint = new Span(t("patient.cost.portal_fee.hint"));
         portalHint.addClassName("cost-hint");
         portal.add(portalLabel, portalValue, portalHint);
 
         Div treatment = new Div();
         treatment.addClassName("cost-preview-item");
-        Span treatmentLabel = new Span("Mögliche Behandlungskosten");
+        Span treatmentLabel = new Span(t("patient.cost.treatment"));
         treatmentLabel.addClassName("cost-label");
         Span treatmentValue = new Span(treatmentCostSummary(billing));
         treatmentValue.addClassName("treatment-value");
-        Span treatmentHint = new Span("Werden von der Praxis separat erläutert und abgerechnet");
+        Span treatmentHint = new Span(t("patient.cost.treatment.hint"));
         treatmentHint.addClassName("cost-hint");
         treatment.add(treatmentLabel, treatmentValue, treatmentHint);
 
@@ -386,12 +393,12 @@ public class PatientView extends Composite<Div> {
 
     private String treatmentCostSummary(BillingType billing) {
         if (billing == null) {
-            return "Bitte Abrechnungsart wählen";
+            return t("patient.cost.choose_billing");
         }
         return switch (billing) {
-            case STATUTORY -> "Kassenleistung; mögliche Zusatzleistungen ausgenommen";
-            case PRIVATE -> "Nach privater Abrechnung / GOÄ";
-            case SELF_PAY -> "Selbstzahlung nach GOÄ; nur passende Selbstzahlertermine";
+            case STATUTORY -> t("patient.cost.treatment.statutory");
+            case PRIVATE -> t("patient.cost.treatment.private");
+            case SELF_PAY -> t("patient.cost.treatment.self_pay");
         };
     }
 
@@ -408,10 +415,12 @@ public class PatientView extends Composite<Div> {
             availabilityCount.setText(Integer.toString(availabilities.size()));
             requestCount.setText(Integer.toString(requests.size()));
             long pendingOffers = offers.stream().filter(offer -> offer.status() == OfferStatus.PENDING).count();
-            offerCount.setText(pendingOffers > 0 ? pendingOffers + " offen" : Integer.toString(offers.size()));
+            offerCount.setText(pendingOffers > 0
+                    ? t("patient.results.offers.open_count", pendingOffers)
+                    : Integer.toString(offers.size()));
             bookingCount.setText(Integer.toString(bookings.size()));
         } catch (PortalException exception) {
-            showError(exception.getMessage());
+            showError(null);
         }
     }
 
@@ -419,8 +428,8 @@ public class PatientView extends Composite<Div> {
         availabilitiesContent.removeAll();
         if (availabilities.isEmpty()) {
             availabilitiesContent.add(emptyState(
-                    VaadinIcon.CALENDAR, "Noch keine passenden freien Termine",
-                    "Sobald ein freier Termin vollständig zu Fachrichtung, Terminart, Abrechnung, Radius und Ihren Zeitfenstern passt, erscheint er hier."));
+                    VaadinIcon.CALENDAR, t("patient.availability.empty.title"),
+                    t("patient.availability.empty.copy")));
             return;
         }
         availabilities.forEach(availability ->
@@ -437,45 +446,49 @@ public class PatientView extends Composite<Div> {
         H3 practice = new H3(availability.practiceName());
         Paragraph address = new Paragraph(availability.practiceAddress());
         title.add(practice, address);
-        top.add(title, StatusBadge.of("Praxisangebot ausstehend", StatusBadge.Tone.INFO));
+        top.add(title, StatusBadge.of(t("patient.availability.status.pending"), StatusBadge.Tone.INFO));
 
         Div appointment = new Div();
         appointment.addClassName("offer-appointment");
         appointment.add(VaadinIcon.CALENDAR.create());
         Div appointmentText = new Div();
-        Span date = new Span(capitalize(availability.startsAt().format(DATE_TIME)));
+        Span date = new Span(UiFormat.dateTime(availability.startsAt()));
         date.addClassName("offer-date");
-        Span type = new Span(availability.specialty().getLabel() + " · "
-                + availability.appointmentType().getLabel() + " · "
-                + availability.durationMinutes() + " Minuten");
+        Span type = new Span(t("patient.appointment.summary",
+                UiFormat.specialty(availability.specialty()),
+                UiFormat.appointmentType(availability.appointmentType()),
+                availability.durationMinutes()));
         type.addClassName("offer-type");
         appointmentText.add(date, type);
         appointment.add(appointmentText);
 
-        String acceptedBilling = String.join(", ", availability.acceptedBillingTypes().stream()
-                .map(BillingType::getLabel)
-                .sorted()
-                .toList());
         Div details = new Div();
         details.addClassName("availability-detail-grid");
         details.add(
-                fact(VaadinIcon.MAP_MARKER, "Entfernung", String.format(GERMAN, "%.1f km", availability.distanceKm())),
-                fact(VaadinIcon.CREDIT_CARD, "Akzeptierte Abrechnung", acceptedBilling),
-                fact(VaadinIcon.CHECK_CIRCLE, "Passend für Ihre Auswahl", availability.requestedBillingType().getLabel()),
-                fact(VaadinIcon.USER, "Neupatienten", availability.acceptsNewPatients() ? "Ja" : "Nein"));
+                fact(VaadinIcon.MAP_MARKER, t("patient.fact.distance"),
+                        t("patient.value.distance_km", availability.distanceKm())),
+                fact(VaadinIcon.CREDIT_CARD, t("patient.fact.accepted_billing"),
+                        UiFormat.billing(availability.acceptedBillingTypes())),
+                fact(VaadinIcon.CHECK_CIRCLE, t("patient.fact.requested_billing"),
+                        UiFormat.billingType(availability.requestedBillingType())),
+                fact(VaadinIcon.USER, t("patient.fact.new_patients"),
+                        yesNo(availability.acceptsNewPatients())),
+                fact(VaadinIcon.GLOBE, t("patient.fact.practice_languages"),
+                        languages(availability.practiceTreatmentLanguages())),
+                fact(VaadinIcon.GLOBE, t("patient.fact.requested_language"),
+                        languagePreference(availability.requestedTreatmentLanguage())));
 
         Div costs = new Div();
         costs.addClassName("offer-costs");
         costs.add(
                 costBox(
-                        "Portalgebühr", money(availability.portalFeeCents()),
-                        "Nur wenn Sie später ein persönliches Praxisangebot annehmen.", "portal-fee-box"),
+                        t("patient.cost.portal_fee"), UiFormat.euros(availability.portalFeeCents()),
+                        t("patient.availability.portal_fee.hint"), "portal-fee-box"),
                 costBox(
-                        "Mögliche Behandlungskosten", availability.treatmentCostInformation(),
-                        "Separat von der Praxis abgerechnet.", "treatment-cost-box"));
+                        t("patient.cost.treatment"), availability.treatmentCostInformation(),
+                        t("patient.availability.treatment.hint"), "treatment-cost-box"));
 
-        Paragraph note = new Paragraph(
-                "Noch keine Reservierung: Die Praxis sieht passende offene Anfragen und entscheidet selbst, wem sie diesen Termin anbietet.");
+        Paragraph note = new Paragraph(t("patient.availability.disclaimer"));
         note.addClassName("availability-note");
 
         card.add(top, appointment, details, costs, note);
@@ -486,8 +499,8 @@ public class PatientView extends Composite<Div> {
         requestsContent.removeAll();
         if (requests.isEmpty()) {
             requestsContent.add(emptyState(
-                    VaadinIcon.SEARCH, "Noch keine Suchanfrage",
-                    "Füllen Sie oben das Formular aus. Praxen sehen anschließend nur die für ihren Termin passenden Angaben."));
+                    VaadinIcon.SEARCH, t("patient.request.empty.title"),
+                    t("patient.request.empty.copy")));
             return;
         }
         requests.forEach(request -> requestsContent.add(requestCard(request)));
@@ -500,37 +513,40 @@ public class PatientView extends Composite<Div> {
         Div top = new Div();
         top.addClassName("data-card-top");
         Div title = new Div();
-        H3 heading = new H3(request.specialty().getLabel());
-        Paragraph type = new Paragraph(request.appointmentType().getLabel());
+        H3 heading = new H3(UiFormat.specialty(request.specialty()));
+        Paragraph type = new Paragraph(UiFormat.appointmentType(request.appointmentType()));
         title.add(heading, type);
         top.add(title, requestStatus(request.status()));
 
         Div details = new Div();
         details.addClassName("request-detail-grid");
         details.add(
-                fact(VaadinIcon.MAP_MARKER, "Suchgebiet", request.postalCode() + " " + request.city()
-                        + " · " + request.radiusKm() + " km"),
-                fact(VaadinIcon.CREDIT_CARD, "Abrechnung", request.billingType().getLabel()),
-                fact(VaadinIcon.CLOCK, "Verfügbarkeit", request.shortNotice()
-                        ? "Auch kurzfristig" : "Mindestens 48 Stunden Vorlauf"),
-                fact(VaadinIcon.USER, "Praxisstatus", request.newPatient()
-                        ? "Neupatient" : "Bestandspatient"));
+                fact(VaadinIcon.MAP_MARKER, t("patient.fact.search_area"),
+                        t("patient.value.search_area", request.postalCode(), request.city(), request.radiusKm())),
+                fact(VaadinIcon.CREDIT_CARD, t("patient.fact.billing"),
+                        UiFormat.billingType(request.billingType())),
+                fact(VaadinIcon.CLOCK, t("patient.fact.availability"), request.shortNotice()
+                        ? t("patient.value.short_notice") : t("patient.value.regular_notice")),
+                fact(VaadinIcon.USER, t("patient.fact.practice_status"), request.newPatient()
+                        ? t("patient.value.new_patient") : t("patient.value.existing_patient")),
+                fact(VaadinIcon.GLOBE, t("patient.fact.requested_language"),
+                        languagePreference(request.treatmentLanguage())));
 
         Div windows = new Div();
         windows.addClassName("request-windows");
-        Span label = new Span("Zeitfenster");
+        Span label = new Span(t("patient.fact.time_windows"));
         label.addClassName("fact-label");
         windows.add(label);
         request.windows().forEach(window -> windows.add(new Span(formatWindow(window))));
 
         Div footer = new Div();
         footer.addClassName("data-card-footer");
-        Span tier = new Span(request.serviceTier().getLabel() + " · "
-                + money(request.serviceTier().getFeeCents()) + " nur bei Buchung");
-        Span created = new Span("Gestartet am " + request.createdAt().format(SHORT_DATE_TIME));
+        Span tier = new Span(t("patient.request.tier",
+                UiFormat.serviceTier(request.serviceTier()), UiFormat.euros(request.serviceTier().getFeeCents())));
+        Span created = new Span(t("patient.request.created", UiFormat.dateTime(request.createdAt())));
         footer.add(tier, created);
         if (request.neededBy() != null) {
-            footer.add(new Span("Benötigt bis " + request.neededBy().format(DATE)));
+            footer.add(new Span(t("patient.request.needed_by", UiFormat.date(request.neededBy()))));
         }
 
         card.add(top, details, windows, footer);
@@ -541,8 +557,8 @@ public class PatientView extends Composite<Div> {
         offersContent.removeAll();
         if (offers.isEmpty()) {
             offersContent.add(emptyState(
-                    VaadinIcon.CALENDAR_CLOCK, "Noch kein Praxisangebot",
-                    "Sobald eine Praxis einen passenden frei gewordenen Termin anbietet, erscheint er hier."));
+                    VaadinIcon.CALENDAR_CLOCK, t("patient.offer.empty.title"),
+                    t("patient.offer.empty.copy")));
             return;
         }
         offers.forEach(offer -> offersContent.add(offerCard(offer)));
@@ -569,9 +585,10 @@ public class PatientView extends Composite<Div> {
         appointment.addClassName("offer-appointment");
         appointment.add(VaadinIcon.CALENDAR.create());
         Div appointmentText = new Div();
-        Span date = new Span(capitalize(offer.startsAt().format(DATE_TIME)));
+        Span date = new Span(UiFormat.dateTime(offer.startsAt()));
         date.addClassName("offer-date");
-        Span type = new Span(offer.appointmentType().getLabel() + " · " + offer.durationMinutes() + " Minuten");
+        Span type = new Span(t("patient.appointment.type_duration",
+                UiFormat.appointmentType(offer.appointmentType()), offer.durationMinutes()));
         type.addClassName("offer-type");
         appointmentText.add(date, type);
         appointment.add(appointmentText);
@@ -579,19 +596,23 @@ public class PatientView extends Composite<Div> {
         Div costs = new Div();
         costs.addClassName("offer-costs");
         costs.add(costBox(
-                        "Portalgebühr", money(offer.portalFeeCents()),
-                        "Entsteht erst mit Ihrer Annahme und der bestätigten Buchung.", "portal-fee-box"),
+                        t("patient.cost.portal_fee"), UiFormat.euros(offer.portalFeeCents()),
+                        t("patient.offer.portal_fee.hint"), "portal-fee-box"),
                 costBox(
-                        "Mögliche Behandlungskosten", offer.treatmentCostInformation(),
-                        "Nicht in der Portalgebühr enthalten; Abrechnung separat durch die Praxis.", "treatment-cost-box"));
+                        t("patient.cost.treatment"), offer.treatmentCostInformation(),
+                        t("patient.offer.treatment.hint"), "treatment-cost-box"));
 
         Div meta = new Div();
         meta.addClassName("offer-meta");
-        meta.add(new Span("Abrechnung: " + offer.billingType().getLabel()));
+        meta.add(
+                new Span(t("patient.offer.billing", UiFormat.billingType(offer.billingType()))),
+                new Span(t("patient.offer.practice_languages", languages(offer.practiceTreatmentLanguages()))),
+                new Span(t("patient.offer.requested_language",
+                        languagePreference(offer.requestedTreatmentLanguage()))));
         if (pending) {
             Span expiry = new Span(withinDeadline
-                    ? "Angebot gültig bis " + offer.expiresAt().format(SHORT_DATE_TIME)
-                    : "Die Angebotsfrist ist abgelaufen");
+                    ? t("patient.offer.valid_until", UiFormat.dateTime(offer.expiresAt()))
+                    : t("patient.offer.expired"));
             expiry.addClassName(withinDeadline ? "offer-expiry" : "offer-expired");
             meta.add(expiry);
         }
@@ -604,9 +625,9 @@ public class PatientView extends Composite<Div> {
     }
 
     private Component createOfferActions(PortalViews.PatientOfferView offer) {
-        Button decline = new Button("Ablehnen");
+        Button decline = new Button(t("patient.offer.action.decline"));
         decline.addThemeVariants(ButtonVariant.LUMO_TERTIARY, ButtonVariant.LUMO_ERROR);
-        Button accept = new Button("Termin annehmen", VaadinIcon.CHECK.create());
+        Button accept = new Button(t("patient.offer.action.accept"), VaadinIcon.CHECK.create());
         accept.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
 
         accept.addClickListener(event -> showAcceptDialog(offer, accept, decline));
@@ -619,17 +640,18 @@ public class PatientView extends Composite<Div> {
 
     private void showAcceptDialog(PortalViews.PatientOfferView offer, Button accept, Button decline) {
         Dialog dialog = new Dialog();
-        dialog.setHeaderTitle("Termin verbindlich annehmen?");
+        dialog.setHeaderTitle(t("patient.accept_dialog.title"));
         Div content = new Div();
         content.addClassName("patient-dialog-content");
         content.add(
-                new Paragraph(offer.practiceName() + " · " + capitalize(offer.startsAt().format(DATE_TIME))),
-                dialogCostRow("Portalgebühr", money(offer.portalFeeCents())),
-                dialogCostRow("Behandlungskosten", "separat durch die Praxis"),
-                new Paragraph("Mit Ihrer Annahme entsteht eine bestätigte Buchung. Erst dann wird die Portalgebühr einmalig über den simulierten Zahlungsanbieter erhoben."));
+                new Paragraph(t("patient.accept_dialog.appointment",
+                        offer.practiceName(), UiFormat.dateTime(offer.startsAt()))),
+                dialogCostRow(t("patient.cost.portal_fee"), UiFormat.euros(offer.portalFeeCents())),
+                dialogCostRow(t("patient.cost.treatment"), t("patient.accept_dialog.treatment_value")),
+                new Paragraph(t("patient.accept_dialog.copy")));
 
-        Button cancel = new Button("Zurück", event -> dialog.close());
-        Button confirm = new Button("Jetzt verbindlich buchen", VaadinIcon.CHECK.create());
+        Button cancel = new Button(t("patient.action.back"), event -> dialog.close());
+        Button confirm = new Button(t("patient.accept_dialog.confirm"), VaadinIcon.CHECK.create());
         confirm.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
         confirm.addClickListener(event -> {
             accept.setEnabled(false);
@@ -641,13 +663,13 @@ public class PatientView extends Composite<Div> {
                 PortalViews.BookingReceipt receipt = workflow.acceptOffer(offer.id());
                 dialog.close();
                 Notification notification = Notification.show(
-                        "Termin bestätigt. Portalgebühr: " + money(receipt.amountCents()) + " · "
-                                + feeStatusLabel(receipt.feeStatus()),
+                        t("patient.notification.booking_confirmed",
+                                UiFormat.euros(receipt.amountCents()), UiFormat.feeStatus(receipt.feeStatus())),
                         6_000, Notification.Position.TOP_CENTER);
                 notification.addThemeVariants(NotificationVariant.LUMO_SUCCESS);
             } catch (PortalException exception) {
                 dialog.close();
-                showError(exception.getMessage());
+                showError(null);
             } finally {
                 refreshData();
             }
@@ -659,21 +681,21 @@ public class PatientView extends Composite<Div> {
 
     private void showDeclineDialog(PortalViews.PatientOfferView offer, Button accept, Button decline) {
         ConfirmDialog dialog = new ConfirmDialog();
-        dialog.setHeader("Angebot ablehnen?");
-        dialog.setText("Die Praxis kann den frei gewordenen Platz anschließend einer anderen passenden Anfrage anbieten. Ihre Suche bleibt offen.");
+        dialog.setHeader(t("patient.decline_dialog.title"));
+        dialog.setText(t("patient.decline_dialog.copy"));
         dialog.setCancelable(true);
-        dialog.setCancelText("Zurück");
-        dialog.setConfirmText("Angebot ablehnen");
+        dialog.setCancelText(t("patient.action.back"));
+        dialog.setConfirmText(t("patient.decline_dialog.confirm"));
         dialog.setConfirmButtonTheme("error primary");
         dialog.addConfirmListener(event -> {
             accept.setEnabled(false);
             decline.setEnabled(false);
             try {
                 workflow.declineOffer(offer.id());
-                Notification.show("Angebot abgelehnt. Ihre Suchanfrage ist wieder offen.",
+                Notification.show(t("patient.notification.offer_declined"),
                         4_000, Notification.Position.TOP_CENTER);
             } catch (PortalException exception) {
-                showError(exception.getMessage());
+                showError(null);
             } finally {
                 refreshData();
             }
@@ -685,8 +707,8 @@ public class PatientView extends Composite<Div> {
         bookingsContent.removeAll();
         if (bookings.isEmpty()) {
             bookingsContent.add(emptyState(
-                    VaadinIcon.CHECK_CIRCLE, "Noch keine bestätigte Buchung",
-                    "Eine Buchung und die zugehörige Portalgebühr entstehen erst, wenn Sie ein Praxisangebot annehmen."));
+                    VaadinIcon.CHECK_CIRCLE, t("patient.booking.empty.title"),
+                    t("patient.booking.empty.copy")));
             return;
         }
         bookings.forEach(booking -> bookingsContent.add(bookingCard(booking)));
@@ -710,23 +732,29 @@ public class PatientView extends Composite<Div> {
         Div appointment = new Div();
         appointment.addClassName("booking-appointment");
         appointment.add(
-                fact(VaadinIcon.CALENDAR, "Termin", capitalize(booking.startsAt().format(DATE_TIME))),
-                fact(VaadinIcon.STETHOSCOPE, "Terminart", booking.appointmentType().getLabel()
-                        + " · " + booking.durationMinutes() + " Minuten"));
+                fact(VaadinIcon.CALENDAR, t("patient.fact.appointment"),
+                        UiFormat.dateTime(booking.startsAt())),
+                fact(VaadinIcon.STETHOSCOPE, t("patient.fact.appointment_type"),
+                        t("patient.appointment.type_duration",
+                                UiFormat.appointmentType(booking.appointmentType()), booking.durationMinutes())),
+                fact(VaadinIcon.GLOBE, t("patient.fact.practice_languages"),
+                        languages(booking.practiceTreatmentLanguages())),
+                fact(VaadinIcon.GLOBE, t("patient.fact.requested_language"),
+                        languagePreference(booking.requestedTreatmentLanguage())));
 
         Div fee = new Div();
         fee.addClassName("booking-fee");
         Div feeCopy = new Div();
-        Span label = new Span("Portalgebühr");
+        Span label = new Span(t("patient.cost.portal_fee"));
         label.addClassName("fact-label");
-        Span amount = new Span(money(booking.portalFeeCents()));
+        Span amount = new Span(UiFormat.euros(booking.portalFeeCents()));
         amount.addClassName("booking-fee-amount");
-        Span reference = new Span("Demo-Zahlungsreferenz: " + booking.paymentReference());
+        Span reference = new Span(t("patient.booking.payment_reference", booking.paymentReference()));
         reference.addClassName("booking-reference");
         feeCopy.add(label, amount, reference);
         fee.add(feeCopy, feeStatus(booking.feeStatus()));
 
-        Paragraph treatment = new Paragraph("Behandlungskosten sind nicht Teil der Portalgebühr und werden gegebenenfalls separat von der Praxis abgerechnet.");
+        Paragraph treatment = new Paragraph(t("patient.booking.treatment_note"));
         treatment.addClassName("booking-treatment-note");
         card.add(top, appointment, fee, treatment);
         return card;
@@ -789,31 +817,33 @@ public class PatientView extends Composite<Div> {
     }
 
     private StatusBadge requestStatus(SearchRequestStatus status) {
-        return switch (status) {
-            case OPEN -> StatusBadge.of("Suche offen", StatusBadge.Tone.INFO);
-            case OFFERED -> StatusBadge.of("Angebot erhalten", StatusBadge.Tone.WARNING);
-            case BOOKED -> StatusBadge.of("Gebucht", StatusBadge.Tone.SUCCESS);
-            case CLOSED -> StatusBadge.of("Beendet", StatusBadge.Tone.NEUTRAL);
+        StatusBadge.Tone tone = switch (status) {
+            case OPEN -> StatusBadge.Tone.INFO;
+            case OFFERED -> StatusBadge.Tone.WARNING;
+            case BOOKED -> StatusBadge.Tone.SUCCESS;
+            case CLOSED -> StatusBadge.Tone.NEUTRAL;
         };
+        return StatusBadge.of(UiFormat.requestStatus(status), tone);
     }
 
     private StatusBadge offerStatus(OfferStatus status, boolean withinDeadline) {
         if (status == OfferStatus.PENDING && !withinDeadline) {
-            return StatusBadge.of("Frist abgelaufen", StatusBadge.Tone.NEUTRAL);
+            return StatusBadge.of(t("patient.offer.status.deadline_expired"), StatusBadge.Tone.NEUTRAL);
         }
         return switch (status) {
-            case PENDING -> StatusBadge.of("Ihre Entscheidung", StatusBadge.Tone.WARNING);
-            case ACCEPTED -> StatusBadge.of("Angenommen", StatusBadge.Tone.SUCCESS);
-            case DECLINED -> StatusBadge.of("Abgelehnt", StatusBadge.Tone.NEUTRAL);
-            case EXPIRED -> StatusBadge.of("Abgelaufen", StatusBadge.Tone.NEUTRAL);
-            case WITHDRAWN -> StatusBadge.of("Zurückgezogen", StatusBadge.Tone.DANGER);
+            case PENDING -> StatusBadge.of(t("patient.offer.status.pending"), StatusBadge.Tone.WARNING);
+            case ACCEPTED -> StatusBadge.of(t("patient.offer.status.accepted"), StatusBadge.Tone.SUCCESS);
+            case DECLINED -> StatusBadge.of(t("patient.offer.status.declined"), StatusBadge.Tone.NEUTRAL);
+            case EXPIRED -> StatusBadge.of(t("patient.offer.status.expired"), StatusBadge.Tone.NEUTRAL);
+            case WITHDRAWN -> StatusBadge.of(t("patient.offer.status.withdrawn"), StatusBadge.Tone.DANGER);
         };
     }
 
     private StatusBadge bookingStatus(BookingStatus status) {
         return switch (status) {
-            case CONFIRMED -> StatusBadge.of("Verbindlich gebucht", StatusBadge.Tone.SUCCESS);
-            case CANCELLED_BY_PRACTICE -> StatusBadge.of("Von Praxis abgesagt", StatusBadge.Tone.DANGER);
+            case CONFIRMED -> StatusBadge.of(t("patient.booking.status.confirmed"), StatusBadge.Tone.SUCCESS);
+            case CANCELLED_BY_PRACTICE -> StatusBadge.of(
+                    t("patient.booking.status.cancelled_by_practice"), StatusBadge.Tone.DANGER);
         };
     }
 
@@ -824,65 +854,66 @@ public class PatientView extends Composite<Div> {
             case REFUNDED, VOID -> StatusBadge.Tone.NEUTRAL;
             case OPEN -> StatusBadge.Tone.INFO;
         };
-        return StatusBadge.of(feeStatusLabel(status), tone);
+        return StatusBadge.of(UiFormat.feeStatus(status), tone);
     }
 
-    private String feeStatusLabel(FeeStatus status) {
-        return switch (status) {
-            case OPEN -> "Zahlung offen";
-            case PAID -> "Bezahlt (Demo)";
-            case VOID -> "Gebühr storniert";
-            case REFUND_PENDING -> "Erstattung vorgemerkt";
-            case REFUNDED -> "Erstattet";
-        };
+    private String languagePreference(SupportedLanguage language) {
+        return language == null ? t("patient.language.no_preference") : UiFormat.language(language);
+    }
+
+    private String languages(Collection<SupportedLanguage> languages) {
+        if (languages == null || languages.isEmpty()) {
+            return t("patient.language.not_specified");
+        }
+        return languages.stream()
+                .map(UiFormat::language)
+                .sorted()
+                .collect(Collectors.joining(", "));
+    }
+
+    private String yesNo(boolean value) {
+        return t(value ? "patient.value.yes" : "patient.value.no");
     }
 
     private String formatWindow(AvailabilityWindow window) {
         if (window.getStart().toLocalDate().equals(window.getEnd().toLocalDate())) {
-            return window.getStart().format(DateTimeFormatter.ofPattern("EE, dd.MM. · HH:mm", GERMAN))
-                    + "–" + window.getEnd().format(DateTimeFormatter.ofPattern("HH:mm 'Uhr'", GERMAN));
+            return t("patient.window.same_day",
+                    UiFormat.date(window.getStart().toLocalDate()),
+                    UiFormat.time(window.getStart().toLocalTime()),
+                    UiFormat.time(window.getEnd().toLocalTime()));
         }
-        return window.getStart().format(SHORT_DATE_TIME) + " – " + window.getEnd().format(SHORT_DATE_TIME);
-    }
-
-    private String money(int cents) {
-        return NumberFormat.getCurrencyInstance(GERMAN).format(cents / 100.0);
-    }
-
-    private String capitalize(String value) {
-        return value == null || value.isEmpty() ? value
-                : Character.toUpperCase(value.charAt(0)) + value.substring(1);
+        return t("patient.window.range", UiFormat.dateTime(window.getStart()), UiFormat.dateTime(window.getEnd()));
     }
 
     private void showError(String message) {
         Notification notification = Notification.show(
-                message == null || message.isBlank() ? "Die Aktion konnte nicht ausgeführt werden." : message,
+                message == null || message.isBlank() ? t("patient.error.action") : message,
                 5_000, Notification.Position.TOP_CENTER);
         notification.addThemeVariants(NotificationVariant.LUMO_ERROR);
     }
 
     private final class WindowRow extends Div {
         private final Span number = new Span();
-        private final DatePicker date = new DatePicker("Datum");
-        private final TimePicker start = new TimePicker("Von");
-        private final TimePicker end = new TimePicker("Bis");
+        private final DatePicker date = new DatePicker(t("patient.window.date"));
+        private final TimePicker start = new TimePicker(t("patient.window.from"));
+        private final TimePicker end = new TimePicker(t("patient.window.until"));
 
         private WindowRow(int rowNumber, boolean removable) {
             addClassName("availability-window-row");
             number.addClassName("window-number");
             setNumber(rowNumber);
 
-            date.setLocale(GERMAN);
+            date.setLocale(I18n.currentLocale());
             date.setMin(LocalDate.now());
             date.setValue(LocalDate.now().plusDays(rowNumber));
             date.setRequiredIndicatorVisible(true);
 
-            start.setLocale(GERMAN);
+            start.setLocale(I18n.currentLocale());
             start.setStep(Duration.ofMinutes(30));
             start.setValue(LocalTime.of(8, 0));
             start.setRequiredIndicatorVisible(true);
 
-            end.setLocale(GERMAN);
+            end.setLocale(I18n.currentLocale());
             end.setStep(Duration.ofMinutes(30));
             end.setValue(LocalTime.of(18, 0));
             end.setRequiredIndicatorVisible(true);
@@ -892,7 +923,7 @@ public class PatientView extends Composite<Div> {
             add(number, fields);
             if (removable) {
                 Button remove = new Button(VaadinIcon.CLOSE_SMALL.create(), event -> removeWindowRow(this));
-                remove.setAriaLabel("Zeitfenster entfernen");
+                remove.setAriaLabel(t("patient.window.remove"));
                 remove.addClassName("remove-window-button");
                 remove.addThemeVariants(ButtonVariant.LUMO_TERTIARY, ButtonVariant.LUMO_ICON);
                 add(remove);
@@ -900,7 +931,7 @@ public class PatientView extends Composite<Div> {
         }
 
         private void setNumber(int value) {
-            number.setText("Zeitfenster " + value);
+            number.setText(t("patient.window.number", value));
         }
 
         private boolean validate() {
@@ -914,7 +945,7 @@ public class PatientView extends Composite<Div> {
             start.setInvalid(!startValid);
             end.setInvalid(!endValid);
             if (!endValid) {
-                end.setErrorMessage("Das Ende muss nach dem Beginn und in der Zukunft liegen.");
+                end.setErrorMessage(t("patient.window.error.end"));
             }
             return dateValid && startValid && endValid;
         }

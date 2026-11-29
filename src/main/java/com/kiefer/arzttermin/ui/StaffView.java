@@ -7,7 +7,9 @@ import com.kiefer.arzttermin.service.PortalWorkflowService;
 import com.kiefer.arzttermin.service.dto.ContactCommand;
 import com.kiefer.arzttermin.service.dto.PortalViews;
 import com.kiefer.arzttermin.ui.component.StatusBadge;
+import com.kiefer.arzttermin.ui.i18n.I18n;
 import com.vaadin.flow.component.Composite;
+import com.vaadin.flow.component.UI;
 import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.button.ButtonVariant;
 import com.vaadin.flow.component.combobox.ComboBox;
@@ -23,7 +25,7 @@ import com.vaadin.flow.component.textfield.TextArea;
 import com.vaadin.flow.component.textfield.TextField;
 import com.vaadin.flow.component.timepicker.TimePicker;
 import com.vaadin.flow.data.renderer.ComponentRenderer;
-import com.vaadin.flow.router.PageTitle;
+import com.vaadin.flow.router.HasDynamicTitle;
 import com.vaadin.flow.router.Route;
 import jakarta.annotation.security.RolesAllowed;
 
@@ -35,10 +37,9 @@ import java.util.List;
 import java.util.UUID;
 
 @Route(value = "staff", layout = MainLayout.class)
-@PageTitle("Persönliche Suche | Terminfinder")
 @RolesAllowed("STAFF")
 @CssImport("./themes/terminfinder/views/workspaces.css")
-public class StaffView extends Composite<Div> {
+public class StaffView extends Composite<Div> implements HasDynamicTitle {
 
     private final PortalWorkflowService service;
     private final Grid<PortalViews.StaffRequestView> grid = new Grid<>(PortalViews.StaffRequestView.class, false);
@@ -55,11 +56,16 @@ public class StaffView extends Composite<Div> {
         refresh();
     }
 
+    @Override
+    public String getPageTitle() {
+        return I18n.t("staff.page.title");
+    }
+
     private Div header() {
         Div header = new Div();
         header.addClassName("workspace-header");
-        Div copy = new Div(new Div("PORTALTEAM"), new H1("Persönliche Suchen begleiten"),
-                new Paragraph("Dokumentieren Sie kontaktierte Praxen und Rückmeldungen. Die Arbeitsliste verändert weder Reihenfolge noch medizinische Priorität."));
+        Div copy = new Div(new Div(I18n.t("staff.header.eyebrow")), new H1(I18n.t("staff.header.title")),
+                new Paragraph(I18n.t("staff.header.intro")));
         copy.getComponentAt(0).addClassName("eyebrow");
         copy.getComponentAt(2).addClassName("page-lead");
         header.add(copy);
@@ -67,23 +73,27 @@ public class StaffView extends Composite<Div> {
     }
 
     private Div worklist() {
-        Div panel = new Div(new H2("Arbeitsliste"),
-                new Paragraph("Ausschließlich Suchaufträge mit persönlicher Kontaktaufnahme."), grid);
+        Div panel = new Div(new H2(I18n.t("staff.worklist.title")),
+                new Paragraph(I18n.t("staff.worklist.intro")), grid);
         panel.addClassName("workspace-card");
         panel.getComponentAt(1).addClassName("muted");
         return panel;
     }
 
     private void configureGrid() {
-        grid.addColumn(PortalViews.StaffRequestView::patientDisplayName).setHeader("Patient:in").setAutoWidth(true);
-        grid.addColumn(item -> item.specialty().getLabel()).setHeader("Fachrichtung").setAutoWidth(true);
-        grid.addColumn(item -> item.appointmentType().getLabel()).setHeader("Terminart").setAutoWidth(true);
-        grid.addColumn(PortalViews.StaffRequestView::location).setHeader("Suchort").setAutoWidth(true);
-        grid.addColumn(item -> UiFormat.date(item.neededBy())).setHeader("Benötigt bis").setAutoWidth(true);
+        grid.addColumn(PortalViews.StaffRequestView::patientDisplayName).setHeader(I18n.t("staff.column.patient")).setAutoWidth(true);
+        grid.addColumn(item -> UiFormat.specialty(item.specialty())).setHeader(I18n.t("staff.column.specialty")).setAutoWidth(true);
+        grid.addColumn(item -> UiFormat.appointmentType(item.appointmentType())).setHeader(I18n.t("staff.column.appointmentType")).setAutoWidth(true);
+        grid.addColumn(PortalViews.StaffRequestView::location).setHeader(I18n.t("staff.column.location")).setAutoWidth(true);
+        grid.addColumn(item -> item.treatmentLanguage() == null
+                        ? I18n.t("staff.language.noPreference") : UiFormat.language(item.treatmentLanguage()))
+                .setHeader(I18n.t("staff.column.language")).setAutoWidth(true);
+        grid.addColumn(item -> UiFormat.date(item.neededBy())).setHeader(I18n.t("staff.column.neededBy")).setAutoWidth(true);
         grid.addColumn(new ComponentRenderer<>(item -> StatusBadge.of(
-                UiFormat.personalStatus(item.personalSearchStatus()), statusTone(item)))).setHeader("Bearbeitung").setAutoWidth(true);
+                UiFormat.personalStatus(item.personalSearchStatus()), statusTone(item))))
+                .setHeader(I18n.t("staff.column.status")).setAutoWidth(true);
         grid.addColumn(new ComponentRenderer<>(item -> {
-            Button open = new Button("Öffnen", event -> select(item.requestId()));
+            Button open = new Button(I18n.t("staff.column.open"), event -> select(item.requestId()));
             open.addThemeVariants(ButtonVariant.LUMO_TERTIARY_INLINE);
             return open;
         })).setHeader("").setAutoWidth(true);
@@ -108,22 +118,25 @@ public class StaffView extends Composite<Div> {
 
     private void renderDetail(PortalViews.StaffRequestView item) {
         detail.removeAll();
-        Div title = new Div(new H2(item.patientDisplayName() + " · " + item.appointmentType().getLabel()),
-                new Paragraph("Anfrage vom " + UiFormat.dateTime(item.createdAt())));
+        Div title = new Div(new H2(item.patientDisplayName() + " · "
+                + UiFormat.appointmentType(item.appointmentType())),
+                new Paragraph(I18n.t("staff.detail.requestFrom", UiFormat.dateTime(item.createdAt()))));
         Div heading = new Div(title, StatusBadge.of(UiFormat.personalStatus(item.personalSearchStatus()), statusTone(item)));
         heading.addClassName("detail-heading");
         detail.add(heading);
 
         Div metadata = new Div(
-                meta("Fachrichtung", item.specialty().getLabel()),
-                meta("Suchgebiet", item.location() + " · " + item.radiusKm() + " km"),
-                meta("Abrechnung", item.billingType().getLabel()),
-                meta("Termin benötigt bis", UiFormat.date(item.neededBy())));
+                meta(I18n.t("staff.meta.specialty"), UiFormat.specialty(item.specialty())),
+                meta(I18n.t("staff.meta.searchArea"), item.location() + " · " + item.radiusKm() + " km"),
+                meta(I18n.t("staff.meta.billing"), UiFormat.billingType(item.billingType())),
+                meta(I18n.t("staff.meta.language"), item.treatmentLanguage() == null
+                        ? I18n.t("staff.language.noPreference") : UiFormat.language(item.treatmentLanguage())),
+                meta(I18n.t("staff.meta.neededBy"), UiFormat.date(item.neededBy())));
         metadata.addClassName("metadata-grid");
         detail.add(metadata);
 
-        Div contactHeading = new Div(new H3("Praxiskontakte"),
-                new Button("Kontakt erfassen", VaadinIcon.PLUS.create(), event -> openContactDialog(item)));
+        Div contactHeading = new Div(new H3(I18n.t("staff.contacts.title")),
+                new Button(I18n.t("staff.contacts.add"), VaadinIcon.PLUS.create(), event -> openContactDialog(item)));
         contactHeading.addClassName("section-heading");
         ((Button) contactHeading.getComponentAt(1)).addThemeVariants(ButtonVariant.LUMO_PRIMARY, ButtonVariant.LUMO_SMALL);
         detail.add(contactHeading);
@@ -131,11 +144,11 @@ public class StaffView extends Composite<Div> {
             detail.add(emptyState());
         } else {
             Grid<PortalViews.ContactView> contacts = new Grid<>(PortalViews.ContactView.class, false);
-            contacts.addColumn(PortalViews.ContactView::practiceName).setHeader("Praxis").setAutoWidth(true);
-            contacts.addColumn(contact -> UiFormat.dateTime(contact.contactedAt())).setHeader("Kontaktiert").setAutoWidth(true);
-            contacts.addColumn(contact -> contact.channel().getLabel()).setHeader("Kanal").setAutoWidth(true);
-            contacts.addColumn(contact -> contact.response().getLabel()).setHeader("Rückmeldung").setAutoWidth(true);
-            contacts.addColumn(PortalViews.ContactView::note).setHeader("Notiz").setFlexGrow(1);
+            contacts.addColumn(PortalViews.ContactView::practiceName).setHeader(I18n.t("staff.contacts.column.practice")).setAutoWidth(true);
+            contacts.addColumn(contact -> UiFormat.dateTime(contact.contactedAt())).setHeader(I18n.t("staff.contacts.column.contacted")).setAutoWidth(true);
+            contacts.addColumn(contact -> UiFormat.contactChannel(contact.channel())).setHeader(I18n.t("staff.contacts.column.channel")).setAutoWidth(true);
+            contacts.addColumn(contact -> UiFormat.contactResponse(contact.response())).setHeader(I18n.t("staff.contacts.column.response")).setAutoWidth(true);
+            contacts.addColumn(PortalViews.ContactView::note).setHeader(I18n.t("staff.contacts.column.note")).setFlexGrow(1);
             contacts.setItems(item.contacts());
             contacts.setAllRowsVisible(true);
             contacts.addClassName("workspace-grid");
@@ -145,27 +158,28 @@ public class StaffView extends Composite<Div> {
 
     private void openContactDialog(PortalViews.StaffRequestView item) {
         Dialog dialog = new Dialog();
-        dialog.setHeaderTitle("Praxiskontakt erfassen");
+        dialog.setHeaderTitle(I18n.t("staff.dialog.title"));
         dialog.setWidth("min(42rem, calc(100vw - 2rem))");
-        TextField practice = new TextField("Kontaktierte Praxis");
+        TextField practice = new TextField(I18n.t("staff.dialog.practice"));
         practice.setRequired(true);
-        DatePicker date = new DatePicker("Datum");
-        date.setLocale(UiFormat.GERMAN);
+        DatePicker date = new DatePicker(I18n.t("staff.dialog.date"));
+        date.setLocale(UI.getCurrent().getLocale());
         date.setValue(LocalDate.now());
-        TimePicker time = new TimePicker("Uhrzeit");
+        TimePicker time = new TimePicker(I18n.t("staff.dialog.time"));
+        time.setLocale(UI.getCurrent().getLocale());
         time.setStep(Duration.ofMinutes(15));
         time.setValue(LocalTime.now().withSecond(0).withNano(0));
-        ComboBox<ContactChannel> channel = new ComboBox<>("Kontaktweg");
+        ComboBox<ContactChannel> channel = new ComboBox<>(I18n.t("staff.dialog.channel"));
         channel.setItems(ContactChannel.values());
-        channel.setItemLabelGenerator(ContactChannel::getLabel);
+        channel.setItemLabelGenerator(UiFormat::contactChannel);
         channel.setValue(ContactChannel.PHONE);
-        ComboBox<ContactResponse> response = new ComboBox<>("Rückmeldung");
+        ComboBox<ContactResponse> response = new ComboBox<>(I18n.t("staff.dialog.response"));
         response.setItems(ContactResponse.values());
-        response.setItemLabelGenerator(ContactResponse::getLabel);
+        response.setItemLabelGenerator(UiFormat::contactResponse);
         response.setValue(ContactResponse.NO_RESPONSE);
-        TextArea note = new TextArea("Notiz");
+        TextArea note = new TextArea(I18n.t("staff.dialog.note"));
         note.setMaxLength(1000);
-        note.setPlaceholder("z. B. Rückruf am Nachmittag vereinbart");
+        note.setPlaceholder(I18n.t("staff.dialog.note.placeholder"));
 
         Div form = new Div(practice, date, time, channel, response, note);
         form.addClassName("form-grid");
@@ -173,25 +187,27 @@ public class StaffView extends Composite<Div> {
         note.addClassName("full-span");
         dialog.add(form);
 
-        Button save = new Button("Kontakt speichern", event -> {
+        Button save = new Button(I18n.t("staff.dialog.save"), event -> {
             try {
                 LocalDateTime contactedAt = LocalDateTime.of(
-                        require(date.getValue(), "Datum"), require(time.getValue(), "Uhrzeit"));
+                        require(date.getValue(), I18n.t("staff.dialog.date")),
+                        require(time.getValue(), I18n.t("staff.dialog.time")));
                 if (contactedAt.isAfter(LocalDateTime.now())) {
-                    throw new PortalException("Der Kontaktzeitpunkt darf nicht in der Zukunft liegen.");
+                    throw new PortalException(I18n.t("staff.validation.futureContact"));
                 }
                 service.addPracticeContact(item.requestId(), new ContactCommand(
                         practice.getValue(), contactedAt,
-                        require(channel.getValue(), "Kontaktweg"), require(response.getValue(), "Rückmeldung"), note.getValue()));
+                        require(channel.getValue(), I18n.t("staff.dialog.channel")),
+                        require(response.getValue(), I18n.t("staff.dialog.response")), note.getValue()));
                 dialog.close();
                 refresh();
-                success("Praxiskontakt wurde dokumentiert.");
+                success(I18n.t("staff.dialog.success"));
             } catch (RuntimeException exception) {
-                error(exception.getMessage());
+                error(I18n.userMessage(exception));
             }
         });
         save.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
-        dialog.getFooter().add(new Button("Abbrechen", event -> dialog.close()), save);
+        dialog.getFooter().add(new Button(I18n.t("staff.dialog.cancel"), event -> dialog.close()), save);
         dialog.open();
     }
 
@@ -212,13 +228,13 @@ public class StaffView extends Composite<Div> {
 
     private Div emptyState() {
         Div empty = new Div(VaadinIcon.PHONE.create(),
-                new Div(strong("Noch kein Kontakt erfasst"), new Paragraph("Fügen Sie den ersten Praxiskontakt hinzu.")));
+                new Div(strong(I18n.t("staff.empty.title")), new Paragraph(I18n.t("staff.empty.body"))));
         empty.addClassName("empty-state");
         return empty;
     }
 
     private <T> T require(T value, String label) {
-        if (value == null) throw new PortalException(label + " ist erforderlich.");
+        if (value == null) throw new PortalException(I18n.t("staff.validation.required", label));
         return value;
     }
 
@@ -234,7 +250,7 @@ public class StaffView extends Composite<Div> {
     }
 
     private void error(String message) {
-        Notification notification = Notification.show(message == null ? "Die Aktion konnte nicht ausgeführt werden." : message,
+        Notification notification = Notification.show(message == null ? I18n.t("staff.error.fallback") : message,
                 5000, Notification.Position.TOP_CENTER);
         notification.addThemeVariants(NotificationVariant.LUMO_ERROR);
     }

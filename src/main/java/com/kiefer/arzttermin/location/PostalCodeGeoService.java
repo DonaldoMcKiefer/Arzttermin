@@ -25,6 +25,11 @@ public class PostalCodeGeoService {
             "10115", new GeoPoint(52.5324, 13.3848),
             "10117", new GeoPoint(52.5163, 13.3889),
             "10119", new GeoPoint(52.5295, 13.4077),
+            "10178", new GeoPoint(52.5214, 13.4142),
+            "10247", new GeoPoint(52.5149, 13.4570),
+            "10435", new GeoPoint(52.5363, 13.4189),
+            "10437", new GeoPoint(52.5432, 13.4137),
+            "10961", new GeoPoint(52.4905, 13.3878),
             "10999", new GeoPoint(52.4997, 13.4311));
 
     public Optional<GeoPoint> resolve(String postalCode) {

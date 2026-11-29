@@ -1,0 +1,49 @@
+package com.kiefer.arzttermin.ui;
+
+import com.vaadin.flow.router.Route;
+import com.vaadin.flow.server.auth.AnonymousAllowed;
+import jakarta.annotation.security.PermitAll;
+import jakarta.annotation.security.RolesAllowed;
+import org.junit.jupiter.api.Test;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class PublicRouteContractTest {
+
+    @Test
+    void productLandingAndLoginAreAnonymousStandaloneRoutes() {
+        Route landingRoute = LandingView.class.getAnnotation(Route.class);
+        Route loginRoute = LoginView.class.getAnnotation(Route.class);
+
+        assertThat(landingRoute).isNotNull();
+        assertThat(landingRoute.value()).isEmpty();
+        assertThat(landingRoute.layout()).isNotEqualTo(MainLayout.class);
+        assertThat(LandingView.class.isAnnotationPresent(AnonymousAllowed.class)).isTrue();
+
+        assertThat(loginRoute).isNotNull();
+        assertThat(loginRoute.value()).isEqualTo("login");
+        assertThat(loginRoute.layout()).isNotEqualTo(MainLayout.class);
+        assertThat(LoginView.class.isAnnotationPresent(AnonymousAllowed.class)).isTrue();
+    }
+
+    @Test
+    void authenticatedOverviewKeepsTheApplicationLayout() {
+        Route route = HomeView.class.getAnnotation(Route.class);
+
+        assertThat(route).isNotNull();
+        assertThat(route.value()).isEqualTo("overview");
+        assertThat(route.layout()).isEqualTo(MainLayout.class);
+        assertThat(HomeView.class.isAnnotationPresent(PermitAll.class)).isTrue();
+        assertThat(HomeView.class.isAnnotationPresent(AnonymousAllowed.class)).isFalse();
+    }
+
+    @Test
+    void applicationWorkspacesRemainRestrictedToTheirRoles() {
+        assertThat(PatientView.class.getAnnotation(RolesAllowed.class).value())
+                .containsExactly("PATIENT");
+        assertThat(PracticeView.class.getAnnotation(RolesAllowed.class).value())
+                .containsExactly("PRACTICE");
+        assertThat(StaffView.class.getAnnotation(RolesAllowed.class).value())
+                .containsExactly("STAFF");
+    }
+}

@@ -1,0 +1,497 @@
+.landing-page {
+    min-height: 100vh;
+    color: #173b39;
+    background:
+        radial-gradient(circle at 10% 3%, rgb(151 224 212 / 30%), transparent 24rem),
+        linear-gradient(180deg, #f7fbfa 0, #ffffff 34rem);
+}
+
+.landing-header {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 10;
+    border-bottom: 1px solid rgb(205 225 221 / 82%);
+    background: rgb(255 255 255 / 92%);
+    backdrop-filter: blur(14px);
+}
+
+.landing-header-content,
+.landing-footer-content {
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    width: min(100%, 76rem);
+    margin: 0 auto;
+    padding: 0.8rem clamp(1rem, 4vw, 2.5rem);
+}
+
+.landing-brand-link {
+    color: inherit;
+    text-decoration: none;
+}
+
+.landing-navigation {
+    display: flex;
+    align-items: center;
+    gap: 1.5rem;
+    margin-inline: auto 2rem;
+}
+
+.landing-navigation a,
+.landing-footer a {
+    color: #355a56;
+    font-weight: 680;
+    text-decoration: none;
+}
+
+.landing-navigation a:hover,
+.landing-navigation a:focus-visible,
+.landing-footer a:hover,
+.landing-footer a:focus-visible {
+    color: #08736d;
+    text-decoration: underline;
+    text-underline-offset: 0.25rem;
+}
+
+.landing-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+.landing-header-actions .language-selector {
+    width: 9.5rem;
+}
+
+.landing-login-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.65rem;
+    box-sizing: border-box;
+    padding-inline: 1.1rem;
+    border: 1px solid #08736d;
+    border-radius: 0.75rem;
+    color: #075f5a;
+    font-weight: 780;
+    text-decoration: none;
+}
+
+.landing-login-link:hover,
+.landing-login-link:focus-visible {
+    outline: 3px solid rgb(8 115 109 / 16%);
+    background: #edf8f5;
+}
+
+.landing-main {
+    display: flex;
+    flex-direction: column;
+    gap: clamp(4.5rem, 9vw, 7.5rem);
+    width: min(100%, 76rem);
+    box-sizing: border-box;
+    margin: 0 auto;
+    padding: clamp(3.5rem, 8vw, 7rem) clamp(1rem, 4vw, 2.5rem) 5rem;
+}
+
+.landing-hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1.08fr) minmax(21rem, 0.92fr);
+    align-items: center;
+    gap: clamp(2rem, 6vw, 5rem);
+}
+
+.landing-hero-copy h1 {
+    max-width: 49rem;
+    margin: 0.8rem 0 1.2rem;
+    font-size: clamp(2.7rem, 6vw, 5rem);
+    line-height: 1.02;
+}
+
+.landing-hero-copy > p {
+    max-width: 42rem;
+    margin: 0;
+    color: #496763;
+    font-size: clamp(1.05rem, 2vw, 1.25rem);
+    line-height: 1.72;
+}
+
+.landing-hero-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.8rem;
+    margin-top: 2rem;
+}
+
+.landing-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 3rem;
+    box-sizing: border-box;
+    padding: 0.65rem 1.25rem;
+    border-radius: 0.8rem;
+    font-weight: 780;
+    text-decoration: none;
+}
+
+.landing-button-primary {
+    color: #ffffff;
+    background: #08736d;
+    box-shadow: 0 10px 24px rgb(8 115 109 / 22%);
+}
+
+.landing-button-primary:hover,
+.landing-button-primary:focus-visible {
+    outline: 3px solid rgb(8 115 109 / 18%);
+    background: #075f5a;
+}
+
+.landing-button-secondary {
+    border: 1px solid #b8d4d0;
+    color: #174e4a;
+    background: #ffffff;
+}
+
+.landing-button-secondary:hover,
+.landing-button-secondary:focus-visible {
+    outline: 3px solid rgb(8 115 109 / 12%);
+    border-color: #6aa7a1;
+    background: #f3faf8;
+}
+
+.landing-flow-preview {
+    overflow: hidden;
+    padding: 1.1rem;
+    border: 1px solid #d2e5e2;
+    border-radius: 1.4rem;
+    background: rgb(255 255 255 / 94%);
+    box-shadow: 0 26px 70px rgb(37 78 73 / 14%);
+}
+
+.landing-preview-label {
+    margin: 0.25rem 0.35rem 0.9rem;
+    color: #08736d;
+    font-size: 0.78rem;
+    font-weight: 820;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+}
+
+.landing-flow-row {
+    display: grid;
+    grid-template-columns: 1.75rem 2.65rem minmax(0, 1fr);
+    align-items: center;
+    gap: 0.8rem;
+    padding: 1rem 0.8rem;
+    border-top: 1px solid #e1ecea;
+}
+
+.landing-flow-index {
+    color: #6c8581;
+    font-size: 0.82rem;
+    font-weight: 800;
+}
+
+.landing-flow-row > vaadin-icon {
+    width: 2.45rem;
+    height: 2.45rem;
+    box-sizing: border-box;
+    padding: 0.58rem;
+    border-radius: 0.75rem;
+    color: #08736d;
+    background: #e6f5f2;
+}
+
+.landing-flow-row h3,
+.landing-flow-row p {
+    margin: 0;
+}
+
+.landing-flow-row h3 {
+    font-size: 1rem;
+}
+
+.landing-flow-row p {
+    margin-top: 0.25rem;
+    color: #607672;
+    font-size: 0.88rem;
+    line-height: 1.45;
+}
+
+.landing-section-heading {
+    max-width: 47rem;
+    margin-bottom: 2rem;
+}
+
+.landing-section-heading h2,
+.landing-practice-section h2 {
+    margin: 0.65rem 0 0.8rem;
+    font-size: clamp(2rem, 4vw, 3.2rem);
+}
+
+.landing-section-heading p,
+.landing-practice-section > div:first-child > p {
+    margin: 0;
+    color: #526d69;
+    font-size: 1.08rem;
+    line-height: 1.7;
+}
+
+.landing-role-grid,
+.landing-process-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1rem;
+}
+
+.landing-role-card,
+.landing-process-step {
+    box-sizing: border-box;
+    padding: clamp(1.25rem, 3vw, 1.75rem);
+    border: 1px solid #d7e7e4;
+    border-radius: 1.1rem;
+    background: #ffffff;
+    box-shadow: 0 12px 32px rgb(39 77 74 / 7%);
+}
+
+.landing-role-card > vaadin-icon {
+    width: 2.8rem;
+    height: 2.8rem;
+    box-sizing: border-box;
+    padding: 0.64rem;
+    border-radius: 0.8rem;
+    color: #08736d;
+    background: #e9f6f3;
+}
+
+.landing-role-card h3,
+.landing-process-step h3 {
+    margin: 1.1rem 0 0.55rem;
+    font-size: 1.18rem;
+}
+
+.landing-role-card p,
+.landing-process-step p {
+    margin: 0;
+    color: #5a716d;
+    line-height: 1.62;
+}
+
+.landing-process {
+    scroll-margin-top: 6rem;
+}
+
+.landing-process-step {
+    position: relative;
+    border-top: 3px solid #87cfc4;
+}
+
+.landing-step-index {
+    display: grid;
+    width: 2.2rem;
+    height: 2.2rem;
+    place-items: center;
+    border-radius: 999px;
+    color: #ffffff;
+    background: #08736d;
+    font-weight: 820;
+}
+
+.landing-practice-section {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(19rem, 0.85fr);
+    align-items: center;
+    gap: clamp(2rem, 6vw, 5rem);
+    scroll-margin-top: 6rem;
+    padding: clamp(1.5rem, 5vw, 3.5rem);
+    border-radius: 1.5rem;
+    background:
+        radial-gradient(circle at 92% 10%, rgb(143 219 207 / 35%), transparent 18rem),
+        #edf8f5;
+}
+
+.landing-benefits {
+    display: grid;
+    gap: 0.75rem;
+    margin: 1.5rem 0 1.8rem;
+}
+
+.landing-benefit {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.7rem;
+    color: #365b57;
+    line-height: 1.5;
+}
+
+.landing-benefit vaadin-icon {
+    flex: 0 0 auto;
+    width: 1.2rem;
+    height: 1.2rem;
+    margin-top: 0.15rem;
+    color: #08736d;
+}
+
+.landing-demand-card {
+    padding: 1.5rem;
+    border: 1px solid rgb(8 115 109 / 18%);
+    border-radius: 1.2rem;
+    background: rgb(255 255 255 / 90%);
+    box-shadow: 0 18px 44px rgb(39 77 74 / 10%);
+}
+
+.landing-demand-card > vaadin-icon {
+    width: 3rem;
+    height: 3rem;
+    box-sizing: border-box;
+    padding: 0.65rem;
+    border-radius: 0.85rem;
+    color: #08736d;
+    background: #e5f4f1;
+}
+
+.landing-demand-card span {
+    display: block;
+    margin-top: 1.25rem;
+    color: #08736d;
+    font-size: 0.76rem;
+    font-weight: 820;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+}
+
+.landing-demand-card h3 {
+    margin: 0.5rem 0 0.6rem;
+    font-size: 1.45rem;
+}
+
+.landing-demand-card p {
+    margin: 0;
+    color: #5b7470;
+    line-height: 1.6;
+}
+
+.landing-safety {
+    display: flex;
+    align-items: flex-start;
+    gap: 1rem;
+    padding: 1.35rem;
+    border: 1px solid #d7e7e4;
+    border-radius: 1rem;
+    background: #ffffff;
+}
+
+.landing-safety > vaadin-icon {
+    flex: 0 0 auto;
+    margin-top: 0.1rem;
+    color: #08736d;
+}
+
+.landing-safety h2,
+.landing-safety p {
+    margin: 0;
+}
+
+.landing-safety h2 {
+    font-size: 1.15rem;
+}
+
+.landing-safety p {
+    margin-top: 0.35rem;
+    color: #5b716e;
+    line-height: 1.55;
+}
+
+.landing-footer {
+    border-top: 1px solid #dce9e7;
+    background: #ffffff;
+}
+
+.landing-footer-content {
+    gap: 1.5rem;
+    min-height: 6rem;
+}
+
+.landing-footer-content p {
+    margin: 0 auto 0 0;
+    color: #627773;
+    font-size: 0.9rem;
+}
+
+@media (max-width: 900px) {
+    .landing-navigation {
+        display: none;
+    }
+
+    .landing-header-actions {
+        margin-inline-start: auto;
+    }
+
+    .landing-hero,
+    .landing-practice-section {
+        grid-template-columns: 1fr;
+    }
+
+    .landing-flow-preview {
+        max-width: 39rem;
+    }
+}
+
+@media (max-width: 720px) {
+    .landing-role-grid,
+    .landing-process-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .landing-header-actions .language-selector {
+        width: 7.5rem;
+    }
+
+    .landing-footer-content {
+        align-items: flex-start;
+        flex-direction: column;
+        gap: 0.8rem;
+        padding-block: 1.5rem;
+    }
+
+    .landing-footer-content p {
+        margin: 0;
+    }
+}
+
+@media (max-width: 520px) {
+    .landing-header-content {
+        gap: 0.6rem;
+    }
+
+    .landing-header-actions .language-selector {
+        display: none;
+    }
+
+    .landing-login-link {
+        min-height: 2.5rem;
+        padding-inline: 0.85rem;
+    }
+
+    .landing-main {
+        padding-top: 3.5rem;
+    }
+
+    .landing-hero {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .landing-hero-copy h1 {
+        font-size: clamp(2.35rem, 13vw, 3.25rem);
+    }
+
+    .landing-flow-row {
+        grid-template-columns: 1.5rem 2.4rem minmax(0, 1fr);
+        gap: 0.55rem;
+        padding-inline: 0.3rem;
+    }
+
+    .landing-practice-section {
+        padding: 1.25rem;
+        border-radius: 1rem;
+    }
+}

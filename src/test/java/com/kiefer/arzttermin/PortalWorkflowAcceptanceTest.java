@@ -1,14 +1,17 @@
 package com.kiefer.arzttermin;
 
 import com.kiefer.arzttermin.calendar.PracticeCalendarGateway;
+import com.kiefer.arzttermin.config.AppConfig;
 import com.kiefer.arzttermin.demo.DemoDataInitializer;
 import com.kiefer.arzttermin.domain.AppointmentOffer;
 import com.kiefer.arzttermin.domain.AppointmentSlot;
 import com.kiefer.arzttermin.domain.AppointmentType;
+import com.kiefer.arzttermin.domain.AvailabilityMode;
 import com.kiefer.arzttermin.domain.AvailabilityWindow;
 import com.kiefer.arzttermin.domain.BillingType;
 import com.kiefer.arzttermin.domain.BookingStatus;
 import com.kiefer.arzttermin.domain.CalendarSource;
+import com.kiefer.arzttermin.domain.DateRangeAvailability;
 import com.kiefer.arzttermin.domain.FeeStatus;
 import com.kiefer.arzttermin.domain.OfferStatus;
 import com.kiefer.arzttermin.domain.PatientProfile;
@@ -34,6 +37,7 @@ import com.kiefer.arzttermin.service.PortalException;
 import com.kiefer.arzttermin.service.dto.PracticeAppointmentCommand;
 import com.kiefer.arzttermin.service.dto.PortalViews;
 import com.kiefer.arzttermin.service.dto.ReleaseAppointmentCommand;
+import com.kiefer.arzttermin.service.dto.SearchRequestCommand;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -54,10 +58,12 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.lang.reflect.RecordComponent;
 import java.time.Clock;
+import java.time.DayOfWeek;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
@@ -138,6 +144,7 @@ class PortalWorkflowAcceptanceTest {
                     appointment_slot_billing,
                     appointment_slot,
                     practice_appointment,
+                    search_request_weekday,
                     search_request_window,
                     search_request,
                     patient_profile,
@@ -570,6 +577,191 @@ class PortalWorkflowAcceptanceTest {
     }
 
     @Test
+    void dateRangeMatchesInclusiveDatesAndOnlySelectedWeekdays() {
+        LocalDate firstMonday = nextWeekdayAtLeast(DayOfWeek.MONDAY, 14);
+        LocalDate lastMonday = firstMonday.plusWeeks(1);
+        DateRangeAvailability range = new DateRangeAvailability(
+                firstMonday,
+                lastMonday,
+                Set.of(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY),
+                LocalTime.of(9, 0),
+                LocalTime.of(12, 0));
+        savePatient(ANNA, "Anna Alt", "10115");
+        Practice practice = savePractice();
+
+        UUID requestId = asPatient(ANNA, () -> workflow.createSearchRequest(rangeSearchCommand(range)));
+
+        AppointmentSlot beforeRange = saveSlot(
+                practice, firstMonday.minusWeeks(1).atTime(10, 0), Set.of(BillingType.STATUTORY));
+        AppointmentSlot firstBoundary = saveSlot(
+                practice, firstMonday.atTime(9, 0), Set.of(BillingType.STATUTORY));
+        AppointmentSlot selectedWednesday = saveSlot(
+                practice, firstMonday.plusDays(2).atTime(10, 30), Set.of(BillingType.STATUTORY));
+        AppointmentSlot unselectedTuesday = saveSlot(
+                practice, firstMonday.plusDays(1).atTime(10, 0), Set.of(BillingType.STATUTORY));
+        AppointmentSlot lastBoundary = saveSlot(
+                practice, lastMonday.atTime(11, 40), Set.of(BillingType.STATUTORY));
+        AppointmentSlot afterRange = saveSlot(
+                practice, lastMonday.plusDays(2).atTime(10, 0), Set.of(BillingType.STATUTORY));
+
+        assertThat(asPatient(ANNA, workflow::patientAvailabilities))
+                .extracting(PortalViews.PatientAvailabilityView::slotId)
+                .containsExactly(firstBoundary.getId(), selectedWednesday.getId(), lastBoundary.getId())
+                .doesNotContain(beforeRange.getId(), unselectedTuesday.getId(), afterRange.getId());
+        assertThat(asPractice(() -> workflow.matchingRequests(firstBoundary.getId())))
+                .extracting(PortalViews.PracticeMatchView::requestId)
+                .containsExactly(requestId);
+        assertThat(asPractice(() -> workflow.matchingRequests(unselectedTuesday.getId())))
+                .isEmpty();
+
+        assertThat(asPatient(ANNA, workflow::patientRequests))
+                .singleElement()
+                .satisfies(request -> {
+                    assertThat(request.id()).isEqualTo(requestId);
+                    assertThat(request.availabilityMode()).isEqualTo(AvailabilityMode.DATE_RANGE);
+                    assertThat(request.windows()).isEmpty();
+                    assertThat(request.dateRangeAvailability()).isEqualTo(range);
+                });
+    }
+
+    @Test
+    void dateRangeRequiresWholeAppointmentInsideDailyTimeWindow() {
+        LocalDate selectedDate = nextWeekdayAtLeast(DayOfWeek.MONDAY, 7);
+        DateRangeAvailability range = new DateRangeAvailability(
+                selectedDate,
+                selectedDate,
+                Set.of(DayOfWeek.MONDAY),
+                LocalTime.of(9, 0),
+                LocalTime.of(12, 0));
+        savePatient(ANNA, "Anna Alt", "10115");
+        Practice practice = savePractice();
+        asPatient(ANNA, () -> workflow.createSearchRequest(rangeSearchCommand(range)));
+
+        AppointmentSlot tooEarly = saveSlot(
+                practice, selectedDate.atTime(8, 59), Set.of(BillingType.STATUTORY));
+        AppointmentSlot startsAtBoundary = saveSlot(
+                practice, selectedDate.atTime(9, 0), Set.of(BillingType.STATUTORY));
+        AppointmentSlot endsAtBoundary = saveSlot(
+                practice, selectedDate.atTime(11, 40), Set.of(BillingType.STATUTORY));
+        AppointmentSlot endsTooLate = saveSlot(
+                practice, selectedDate.atTime(11, 41), Set.of(BillingType.STATUTORY));
+
+        assertThat(asPatient(ANNA, workflow::patientAvailabilities))
+                .extracting(PortalViews.PatientAvailabilityView::slotId)
+                .containsExactly(startsAtBoundary.getId(), endsAtBoundary.getId())
+                .doesNotContain(tooEarly.getId(), endsTooLate.getId());
+    }
+
+    @Test
+    void specificDateModeStillUsesOnlyItsExplicitWindows() {
+        LocalDate selectedDate = nextWeekdayAtLeast(DayOfWeek.MONDAY, 7);
+        AvailabilityWindow window = new AvailabilityWindow(
+                selectedDate.atTime(9, 0), selectedDate.atTime(12, 0));
+        savePatient(ANNA, "Anna Alt", "10115");
+        Practice practice = savePractice();
+        SearchRequestCommand command = new SearchRequestCommand(
+                Specialty.DERMATOLOGY,
+                AppointmentType.SKIN_CANCER_SCREENING,
+                "Berlin",
+                "10115",
+                15,
+                List.of(window),
+                true,
+                true,
+                null,
+                BillingType.STATUTORY,
+                ServiceTier.AUTOMATIC_5,
+                null);
+
+        asPatient(ANNA, () -> workflow.createSearchRequest(command));
+
+        AppointmentSlot startsAtBoundary = saveSlot(
+                practice, selectedDate.atTime(9, 0), Set.of(BillingType.STATUTORY));
+        AppointmentSlot endsAtBoundary = saveSlot(
+                practice, selectedDate.atTime(11, 40), Set.of(BillingType.STATUTORY));
+        AppointmentSlot endsTooLate = saveSlot(
+                practice, selectedDate.atTime(11, 41), Set.of(BillingType.STATUTORY));
+        AppointmentSlot anotherDate = saveSlot(
+                practice, selectedDate.plusDays(1).atTime(10, 0), Set.of(BillingType.STATUTORY));
+
+        assertThat(asPatient(ANNA, workflow::patientAvailabilities))
+                .extracting(PortalViews.PatientAvailabilityView::slotId)
+                .containsExactly(startsAtBoundary.getId(), endsAtBoundary.getId())
+                .doesNotContain(endsTooLate.getId(), anotherDate.getId());
+        assertThat(asPatient(ANNA, workflow::patientRequests))
+                .singleElement()
+                .satisfies(request -> {
+                    assertThat(request.availabilityMode()).isEqualTo(AvailabilityMode.SPECIFIC_DATES);
+                    assertThat(request.windows()).containsExactly(window);
+                    assertThat(request.dateRangeAvailability()).isNull();
+                });
+    }
+
+    @Test
+    void dateRangeRuleRejectsInvalidSelections() {
+        LocalDate monday = nextWeekdayAtLeast(DayOfWeek.MONDAY, 7);
+
+        assertThatThrownBy(() -> new DateRangeAvailability(
+                monday, monday.minusDays(1), Set.of(DayOfWeek.MONDAY),
+                LocalTime.of(9, 0), LocalTime.of(12, 0)))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new DateRangeAvailability(
+                monday, monday.plusDays(90), Set.of(DayOfWeek.MONDAY),
+                LocalTime.of(9, 0), LocalTime.of(12, 0)))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new DateRangeAvailability(
+                monday, monday.plusDays(1), Set.of(),
+                LocalTime.of(9, 0), LocalTime.of(12, 0)))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new DateRangeAvailability(
+                monday, monday, Set.of(DayOfWeek.TUESDAY),
+                LocalTime.of(9, 0), LocalTime.of(12, 0)))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new DateRangeAvailability(
+                monday, monday, Set.of(DayOfWeek.MONDAY),
+                LocalTime.of(12, 0), LocalTime.of(12, 0)))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        DateRangeAvailability maximumRange = new DateRangeAvailability(
+                monday, monday.plusDays(89), Set.of(DayOfWeek.MONDAY),
+                LocalTime.of(9, 0), LocalTime.of(12, 0));
+        assertThat(maximumRange.dateTo()).isEqualTo(monday.plusDays(89));
+    }
+
+    @Test
+    void searchCreationRejectsPastExactWindowsAndPastDateRanges() {
+        savePatient(ANNA, "Anna Alt", "10115");
+        LocalDateTime now = LocalDateTime.now(clock);
+        SearchRequestCommand exactCommand = new SearchRequestCommand(
+                Specialty.DERMATOLOGY,
+                AppointmentType.SKIN_CANCER_SCREENING,
+                "Berlin",
+                "10115",
+                15,
+                List.of(new AvailabilityWindow(now.minusHours(2), now.minusHours(1))),
+                true,
+                true,
+                null,
+                BillingType.STATUTORY,
+                ServiceTier.AUTOMATIC_5,
+                null);
+        LocalDate yesterday = LocalDate.now(clock).minusDays(1);
+        DateRangeAvailability pastRange = new DateRangeAvailability(
+                yesterday,
+                yesterday,
+                Set.of(yesterday.getDayOfWeek()),
+                LocalTime.of(9, 0),
+                LocalTime.of(12, 0));
+
+        assertThatThrownBy(() -> asPatient(ANNA, () -> workflow.createSearchRequest(exactCommand)))
+                .isInstanceOf(PortalException.class);
+        assertThatThrownBy(() -> asPatient(ANNA,
+                () -> workflow.createSearchRequest(rangeSearchCommand(pastRange))))
+                .isInstanceOf(PortalException.class);
+        assertThat(searchRequests.count()).isZero();
+    }
+
+    @Test
     void patientSeesMatchingFreeSlotsFromSeveralPracticesInChronologicalOrder() {
         LocalDateTime startsAt = tomorrowAtTenThirty();
         PatientProfile anna = savePatient(ANNA, "Anna Alt", "10115");
@@ -630,12 +822,51 @@ class PortalWorkflowAcceptanceTest {
                 clock, patientProfiles, practices, searchRequests, slots, bookings, calendarGateway);
 
         initializer.run(new DefaultApplicationArguments());
+
+        long practicesAfterFirstRun = practices.count();
+        long slotsAfterFirstRun = slots.count();
+        Set<UUID> practiceIdsAfterFirstRun = practices.findAll().stream()
+                .map(Practice::getId)
+                .collect(java.util.stream.Collectors.toSet());
+        Set<UUID> slotIdsAfterFirstRun = slots.findAll().stream()
+                .map(AppointmentSlot::getId)
+                .collect(java.util.stream.Collectors.toSet());
+
         initializer.run(new DefaultApplicationArguments());
 
-        assertThat(practices.count()).isEqualTo(9);
-        assertThat(slots.count()).isEqualTo(15);
+        assertThat(practicesAfterFirstRun).isEqualTo(15);
+        assertThat(slotsAfterFirstRun).isEqualTo(348);
+        assertThat(practices.count()).isEqualTo(practicesAfterFirstRun);
+        assertThat(slots.count()).isEqualTo(slotsAfterFirstRun);
+        assertThat(practices.findAll().stream()
+                .map(Practice::getId)
+                .collect(java.util.stream.Collectors.toSet()))
+                .isEqualTo(practiceIdsAfterFirstRun);
+        assertThat(slots.findAll().stream()
+                .map(AppointmentSlot::getId)
+                .collect(java.util.stream.Collectors.toSet()))
+                .isEqualTo(slotIdsAfterFirstRun);
         assertThat(patientProfiles.count()).isEqualTo(3);
         assertThat(searchRequests.count()).isEqualTo(3);
+
+        List<AppointmentSlot> demoSlots = slots.findAll();
+        LocalDate tomorrow = LocalDate.now(clock).plusDays(1);
+        LocalDate lastDemoDay = LocalDate.now(clock).plusDays(90);
+        assertThat(demoSlots)
+                .allSatisfy(slot -> assertThat(slot.getStartAt().toLocalDate())
+                        .isBetween(tomorrow, lastDemoDay));
+        assertThat(demoSlots)
+                .extracting(slot -> slot.getStartAt().toLocalDate())
+                .contains(tomorrow, lastDemoDay);
+        assertThat(demoSlots)
+                .extracting(AppointmentSlot::getSpecialty)
+                .contains(Specialty.values());
+        assertThat(demoSlots)
+                .extracting(slot -> slot.getStartAt().getDayOfWeek())
+                .contains(DayOfWeek.values());
+        assertThat(demoSlots)
+                .extracting(AppointmentSlot::getExternalCalendarReference)
+                .doesNotHaveDuplicates();
         assertThat(practices.findAll().stream()
                 .flatMap(practice -> practice.getTreatmentLanguages().stream())
                 .collect(java.util.stream.Collectors.toSet()))
@@ -657,6 +888,146 @@ class PortalWorkflowAcceptanceTest {
         assertThat(selfPayResults)
                 .allSatisfy(result -> assertThat(result.acceptedBillingTypes())
                         .contains(BillingType.SELF_PAY));
+    }
+
+    @Test
+    void staffDemandCockpitGroupsOnlyOpenRequestsAndCountsDistinctPatients() {
+        LocalDateTime startsAt = tomorrowAtTenThirty();
+        PatientProfile anna = savePatient(ANNA, "Anna Alt", "10115");
+        PatientProfile ben = savePatient(BEN, "Ben Beispiel", "10115");
+        PatientProfile clara = savePatient("patient.clara", "Clara Beispiel", "10999");
+        PatientProfile excluded = savePatient("patient.excluded", "Erik Ausgeschlossen", "10115");
+        Instant now = Instant.ofEpochSecond(Instant.now(clock).getEpochSecond());
+        Instant oldest = now.minusSeconds(3_600);
+
+        saveDemandRequest(
+                anna, Specialty.DERMATOLOGY, AppointmentType.SKIN_CANCER_SCREENING,
+                "Berlin-Mitte", "10115", startsAt, true,
+                BillingType.STATUTORY, ServiceTier.AUTOMATIC_5, oldest);
+        saveDemandRequest(
+                anna, Specialty.DERMATOLOGY, AppointmentType.SKIN_CANCER_SCREENING,
+                "Neuere Ortsbezeichnung", "10115", startsAt.plusMinutes(15), false,
+                BillingType.STATUTORY, ServiceTier.AUTOMATIC_5, now.minusSeconds(2_400));
+        saveDemandRequest(
+                ben, Specialty.DERMATOLOGY, AppointmentType.SKIN_CANCER_SCREENING,
+                "Berlin-Mitte", "10115", startsAt.plusMinutes(30), false,
+                BillingType.STATUTORY, ServiceTier.PERSONAL_25, now.minusSeconds(1_800));
+        saveDemandRequest(
+                clara, Specialty.ORTHOPEDICS, AppointmentType.CONSULTATION,
+                "Berlin-Kreuzberg", "10999", startsAt, true,
+                BillingType.PRIVATE, ServiceTier.AUTOMATIC_5, now.minusSeconds(1_200));
+
+        SearchRequest offered = saveDemandRequest(
+                excluded, Specialty.DERMATOLOGY, AppointmentType.SKIN_CANCER_SCREENING,
+                "Berlin-Mitte", "10115", startsAt, true,
+                BillingType.STATUTORY, ServiceTier.AUTOMATIC_5, now.minusSeconds(900));
+        offered.markOffered();
+        searchRequests.saveAndFlush(offered);
+        SearchRequest closed = saveDemandRequest(
+                excluded, Specialty.ORTHOPEDICS, AppointmentType.CONSULTATION,
+                "Berlin-Kreuzberg", "10999", startsAt, true,
+                BillingType.PRIVATE, ServiceTier.AUTOMATIC_5, now.minusSeconds(600));
+        closed.close();
+        searchRequests.saveAndFlush(closed);
+
+        List<PortalViews.StaffDemandView> demand = runAs(
+                "portal.mia", "STAFF", workflow::staffDemandCockpit);
+
+        assertThat(demand).hasSize(2);
+        assertThat(demand.get(0)).satisfies(group -> {
+            assertThat(group.specialty()).isEqualTo(Specialty.DERMATOLOGY);
+            assertThat(group.appointmentType()).isEqualTo(AppointmentType.SKIN_CANCER_SCREENING);
+            assertThat(group.postalCode()).isEqualTo("10115");
+            assertThat(group.location()).isEqualTo("Berlin-Mitte");
+            assertThat(group.patientCount()).isEqualTo(2);
+            assertThat(group.shortNoticePatientCount()).isEqualTo(1);
+            assertThat(group.oldestRequestAt())
+                    .isEqualTo(LocalDateTime.ofInstant(oldest, AppConfig.BUSINESS_TIME_ZONE));
+        });
+        assertThat(demand.get(1)).satisfies(group -> {
+            assertThat(group.specialty()).isEqualTo(Specialty.ORTHOPEDICS);
+            assertThat(group.appointmentType()).isEqualTo(AppointmentType.CONSULTATION);
+            assertThat(group.postalCode()).isEqualTo("10999");
+            assertThat(group.location()).isEqualTo("Berlin-Kreuzberg");
+            assertThat(group.patientCount()).isEqualTo(1);
+            assertThat(group.shortNoticePatientCount()).isEqualTo(1);
+        });
+    }
+
+    @Test
+    void demandSummariesEnforceRolesAndExposeOnlyAggregateFields() {
+        assertThatThrownBy(() -> asPatient(ANNA, workflow::staffDemandCockpit))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> asPractice(workflow::staffDemandCockpit))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> asPatient(ANNA, workflow::ownPracticeDemand))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> runAs("portal.mia", "STAFF", workflow::ownPracticeDemand))
+                .isInstanceOf(AccessDeniedException.class);
+
+        assertThat(Arrays.stream(PortalViews.StaffDemandView.class.getRecordComponents())
+                .map(RecordComponent::getName))
+                .containsExactly(
+                        "specialty", "appointmentType", "postalCode", "location",
+                        "patientCount", "shortNoticePatientCount", "oldestRequestAt");
+        assertThat(Arrays.stream(PortalViews.PracticeDemandView.class.getRecordComponents())
+                .map(RecordComponent::getName))
+                .containsExactly("availableSlotCount", "matchingPatientCount");
+        assertThat(Arrays.stream(PortalViews.StaffDemandView.class.getRecordComponents())
+                .map(RecordComponent::getType))
+                .doesNotContain(PatientProfile.class, SearchRequest.class, ServiceTier.class, UUID.class);
+        assertThat(Arrays.stream(PortalViews.PracticeDemandView.class.getRecordComponents())
+                .map(RecordComponent::getType))
+                .doesNotContain(PatientProfile.class, SearchRequest.class, ServiceTier.class, UUID.class);
+    }
+
+    @Test
+    void ownPracticeDemandCountsAvailableSlotsAndDistinctMatchingPatients() {
+        Practice practice = savePractice();
+        Practice otherPractice = savePractice("praxis.fremd", "Fremde Praxis", "10999");
+        LocalDateTime startsAt = LocalDate.now(clock).plusDays(3).atTime(10, 30);
+
+        saveDemandSlot(
+                practice, startsAt, Specialty.DERMATOLOGY,
+                AppointmentType.SKIN_CANCER_SCREENING, Set.of(BillingType.STATUTORY));
+        saveDemandSlot(
+                practice, startsAt.plusMinutes(30), Specialty.DERMATOLOGY,
+                AppointmentType.SKIN_CANCER_SCREENING, Set.of(BillingType.STATUTORY));
+        AppointmentSlot offeredConsultation = saveDemandSlot(
+                practice, startsAt.plusHours(1), Specialty.DERMATOLOGY,
+                AppointmentType.CONSULTATION, Set.of(BillingType.STATUTORY));
+        offeredConsultation.markOffered();
+        slots.saveAndFlush(offeredConsultation);
+        saveDemandSlot(
+                otherPractice, startsAt, Specialty.DERMATOLOGY,
+                AppointmentType.SKIN_CANCER_SCREENING, Set.of(BillingType.STATUTORY));
+
+        PatientProfile anna = savePatient(ANNA, "Anna Alt", "10115");
+        PatientProfile ben = savePatient(BEN, "Ben Beispiel", "10119");
+        PatientProfile clara = savePatient("patient.clara", "Clara Beispiel", "10115");
+        Instant now = Instant.now(clock);
+
+        saveDemandRequest(
+                anna, Specialty.DERMATOLOGY, AppointmentType.SKIN_CANCER_SCREENING,
+                "Berlin", "10115", startsAt, true,
+                BillingType.STATUTORY, ServiceTier.AUTOMATIC_5, now.minusSeconds(1_800));
+        saveDemandRequest(
+                anna, Specialty.DERMATOLOGY, AppointmentType.SKIN_CANCER_SCREENING,
+                "Berlin", "10115", startsAt.plusMinutes(15), false,
+                BillingType.STATUTORY, ServiceTier.PERSONAL_25, now.minusSeconds(1_200));
+        saveDemandRequest(
+                ben, Specialty.DERMATOLOGY, AppointmentType.SKIN_CANCER_SCREENING,
+                "Berlin", "10119", startsAt.plusMinutes(15), true,
+                BillingType.STATUTORY, ServiceTier.AUTOMATIC_5, now.minusSeconds(900));
+        saveDemandRequest(
+                clara, Specialty.DERMATOLOGY, AppointmentType.CONSULTATION,
+                "Berlin", "10115", startsAt.plusHours(1), true,
+                BillingType.STATUTORY, ServiceTier.AUTOMATIC_5, now.minusSeconds(600));
+
+        PortalViews.PracticeDemandView demand = asPractice(workflow::ownPracticeDemand);
+
+        assertThat(demand.availableSlotCount()).isEqualTo(2);
+        assertThat(demand.matchingPatientCount()).isEqualTo(2);
     }
 
     @Test
@@ -788,6 +1159,30 @@ class PortalWorkflowAcceptanceTest {
                 .isEqualTo(FeeStatus.REFUND_PENDING);
     }
 
+    private SearchRequestCommand rangeSearchCommand(DateRangeAvailability range) {
+        return new SearchRequestCommand(
+                Specialty.DERMATOLOGY,
+                AppointmentType.SKIN_CANCER_SCREENING,
+                "Berlin",
+                "10115",
+                15,
+                range,
+                true,
+                true,
+                null,
+                BillingType.STATUTORY,
+                ServiceTier.AUTOMATIC_5,
+                null);
+    }
+
+    private LocalDate nextWeekdayAtLeast(DayOfWeek dayOfWeek, int minimumDaysFromToday) {
+        LocalDate date = LocalDate.now(clock).plusDays(minimumDaysFromToday);
+        while (date.getDayOfWeek() != dayOfWeek) {
+            date = date.plusDays(1);
+        }
+        return date;
+    }
+
     private PracticeAppointmentCommand practiceAppointmentCommand(
             String patientReference,
             AppointmentType appointmentType,
@@ -898,6 +1293,36 @@ class PortalWorkflowAcceptanceTest {
                 createdAt));
     }
 
+    private SearchRequest saveDemandRequest(
+            PatientProfile patient,
+            Specialty specialty,
+            AppointmentType appointmentType,
+            String location,
+            String postalCode,
+            LocalDateTime startsAt,
+            boolean shortNotice,
+            BillingType billingType,
+            ServiceTier serviceTier,
+            Instant createdAt) {
+        return searchRequests.saveAndFlush(new SearchRequest(
+                patient,
+                specialty,
+                appointmentType,
+                location,
+                postalCode,
+                patient.getLatitude(),
+                patient.getLongitude(),
+                15,
+                List.of(new AvailabilityWindow(startsAt.minusHours(2), startsAt.plusHours(2))),
+                shortNotice,
+                true,
+                null,
+                billingType,
+                serviceTier,
+                null,
+                createdAt));
+    }
+
     private AppointmentSlot saveSlot(
             Practice practice,
             LocalDateTime startsAt,
@@ -915,6 +1340,34 @@ class PortalWorkflowAcceptanceTest {
                 acceptedBillingTypes.contains(BillingType.SELF_PAY)
                         ? "Behandlungskosten nach GOÄ; separat zur Portalgebühr."
                         : "Kassenleistung; mögliche Zusatzleistungen separat.",
+                Instant.now(clock)));
+        calendarGateway.publish(new PracticeCalendarGateway.PublishSlotCommand(
+                slot.getId(),
+                practice.getId(),
+                slot.getSpecialty(),
+                slot.getAppointmentType(),
+                slot.getStartAt(),
+                Duration.ofMinutes(slot.getDurationMinutes())));
+        return slot;
+    }
+
+    private AppointmentSlot saveDemandSlot(
+            Practice practice,
+            LocalDateTime startsAt,
+            Specialty specialty,
+            AppointmentType appointmentType,
+            Set<BillingType> acceptedBillingTypes) {
+        AppointmentSlot slot = slots.saveAndFlush(new AppointmentSlot(
+                practice,
+                specialty,
+                appointmentType,
+                startsAt,
+                20,
+                acceptedBillingTypes,
+                true,
+                CalendarSource.LOCAL_DEMO,
+                "DEMAND-TEST-" + UUID.randomUUID(),
+                "Kassenleistung; mögliche Zusatzleistungen separat.",
                 Instant.now(clock)));
         calendarGateway.publish(new PracticeCalendarGateway.PublishSlotCommand(
                 slot.getId(),

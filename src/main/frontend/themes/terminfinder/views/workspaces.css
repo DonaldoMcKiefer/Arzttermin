@@ -73,6 +73,20 @@
     color: #4b6764;
 }
 
+.practice-demand-card {
+    align-items: center;
+}
+
+.practice-demand-copy {
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.practice-demand-card > vaadin-button {
+    flex: 0 0 auto;
+    margin-inline-start: auto;
+}
+
 .workspace-card,
 .workspace-detail {
     box-sizing: border-box;
@@ -89,6 +103,10 @@
 .workspace-detail h3,
 .workspace-detail p {
     margin-top: 0;
+}
+
+.demand-cockpit > p {
+    margin-bottom: 1rem;
 }
 
 .language-profile-card {
@@ -365,5 +383,15 @@
 
     .workspace-page .section-heading vaadin-button {
         width: 100%;
+    }
+
+    .practice-demand-card {
+        align-items: flex-start;
+        flex-wrap: wrap;
+    }
+
+    .practice-demand-card > vaadin-button {
+        width: 100%;
+        margin-inline-start: 0;
     }
 }

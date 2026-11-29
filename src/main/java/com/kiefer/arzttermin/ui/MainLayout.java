@@ -78,7 +78,7 @@ public class MainLayout extends AppLayout {
         Nav navigation = new Nav();
         navigation.setAriaLabel(I18n.t("nav.main"));
         navigation.addClassName("main-navigation");
-        navigation.add(navLink(I18n.t("nav.overview"), "", VaadinIcon.HOME));
+        navigation.add(navLink(I18n.t("nav.overview"), "overview", VaadinIcon.HOME));
 
         Collection<? extends GrantedAuthority> authorities = currentAuthentication().getAuthorities();
         if (hasRole(authorities, "PATIENT")) {
@@ -140,15 +140,21 @@ public class MainLayout extends AppLayout {
             case "patient.anna" -> "Anna Demo";
             case "patient.ben" -> "Ben Demo";
             case "patient.clara" -> "Clara Demo";
-            case "praxis.haut" -> "Hautarztpraxis Demo";
-            case "praxis.derma.friedrich" -> "Dermatologie Friedrichstraße";
-            case "praxis.derma.invaliden" -> "Hautzentrum Invalidenstraße";
-            case "praxis.derma.goerlitzer" -> "Dermatologie Görlitzer Park";
-            case "praxis.ortho.spreebogen" -> "Orthopädie Spreebogen";
-            case "praxis.gyn.kreuzberg" -> "Frauenarztpraxis Kreuzberg";
-            case "praxis.augen.mitte" -> "Augenärzte Mitte";
-            case "praxis.hno.prenzlauer" -> "HNO Prenzlauer Tor";
-            case "praxis.hausarzt.friedrich" -> "Hausarztzentrum Friedrichstraße";
+            case "praxis.haut" -> "Hautarztpraxis am Rosenthaler Platz";
+            case "praxis.derma.friedrich" -> "Dermatologie Friedrichstraße Demo";
+            case "praxis.derma.invaliden" -> "Hautzentrum Invalidenstraße Demo";
+            case "praxis.derma.goerlitzer" -> "Dermatologie Görlitzer Park Demo";
+            case "praxis.ortho.spreebogen" -> "Orthopädie Spreebogen Demo";
+            case "praxis.gyn.kreuzberg" -> "Frauenarztpraxis Kreuzberg Demo";
+            case "praxis.augen.mitte" -> "Augenärzte Mitte Demo";
+            case "praxis.hno.prenzlauer" -> "HNO Prenzlauer Tor Demo";
+            case "praxis.hausarzt.friedrich" -> "Hausarztzentrum Friedrichstraße Demo";
+            case "praxis.hausarzt.kreuzberg" -> "Hausarztpraxis am Kottbusser Tor Demo";
+            case "praxis.ortho.prenzlauer" -> "Orthopädie Prenzlauer Berg Demo";
+            case "praxis.gyn.mitte" -> "Frauenärzte Alexanderplatz Demo";
+            case "praxis.augen.kreuzberg" -> "Augenzentrum Mehringdamm Demo";
+            case "praxis.hno.friedrich" -> "HNO Friedrichshain Demo";
+            case "praxis.derma.prenzlauer" -> "Dermatologie Kollwitzplatz Demo";
             case "portal.mia" -> "Mia vom Portalteam";
             default -> username;
         };

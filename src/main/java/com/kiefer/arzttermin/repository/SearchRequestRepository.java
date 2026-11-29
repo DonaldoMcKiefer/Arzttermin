@@ -20,15 +20,15 @@ public interface SearchRequestRepository extends JpaRepository<SearchRequest, UU
     @Query("select request from SearchRequest request where request.id = :id")
     Optional<SearchRequest> findByIdForUpdate(@Param("id") UUID id);
 
-    @EntityGraph(attributePaths = {"patient", "availabilityWindows"})
+    @EntityGraph(attributePaths = {"patient", "availabilityWindows", "rangeWeekdays"})
     List<SearchRequest> findByStatusOrderByCreatedAtAsc(SearchRequestStatus status);
 
-    @EntityGraph(attributePaths = {"patient", "availabilityWindows"})
+    @EntityGraph(attributePaths = {"patient", "availabilityWindows", "rangeWeekdays"})
     List<SearchRequest> findByPatient_UsernameOrderByCreatedAtDesc(String username);
 
-    @EntityGraph(attributePaths = {"patient", "availabilityWindows"})
+    @EntityGraph(attributePaths = {"patient", "availabilityWindows", "rangeWeekdays"})
     Optional<SearchRequest> findByIdAndPatient_Username(UUID id, String username);
 
-    @EntityGraph(attributePaths = {"patient", "availabilityWindows"})
+    @EntityGraph(attributePaths = {"patient", "availabilityWindows", "rangeWeekdays"})
     List<SearchRequest> findByServiceTierOrderByCreatedAtAsc(ServiceTier serviceTier);
 }

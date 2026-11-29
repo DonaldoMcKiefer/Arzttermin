@@ -42,6 +42,8 @@ import java.util.UUID;
 public class StaffView extends Composite<Div> implements HasDynamicTitle {
 
     private final PortalWorkflowService service;
+    private final Grid<PortalViews.StaffDemandView> demandGrid =
+            new Grid<>(PortalViews.StaffDemandView.class, false);
     private final Grid<PortalViews.StaffRequestView> grid = new Grid<>(PortalViews.StaffRequestView.class, false);
     private final Div detail = new Div();
     private UUID selectedRequestId;
@@ -50,8 +52,9 @@ public class StaffView extends Composite<Div> implements HasDynamicTitle {
         this.service = service;
         Div page = getContent();
         page.addClassNames("content-page", "workspace-page");
-        page.add(header(), worklist(), detail);
+        page.add(header(), demandCockpit(), worklist(), detail);
         detail.addClassName("workspace-detail");
+        configureDemandGrid();
         configureGrid();
         refresh();
     }
@@ -70,6 +73,31 @@ public class StaffView extends Composite<Div> implements HasDynamicTitle {
         copy.getComponentAt(2).addClassName("page-lead");
         header.add(copy);
         return header;
+    }
+
+    private Div demandCockpit() {
+        Div panel = new Div(new H2(I18n.t("staff.demand.title")),
+                new Paragraph(I18n.t("staff.demand.intro")), demandGrid);
+        panel.addClassNames("workspace-card", "demand-cockpit");
+        panel.getComponentAt(1).addClassName("muted");
+        return panel;
+    }
+
+    private void configureDemandGrid() {
+        demandGrid.addColumn(demand -> UiFormat.specialty(demand.specialty()))
+                .setHeader(I18n.t("staff.demand.column.specialty")).setAutoWidth(true).setFlexGrow(1);
+        demandGrid.addColumn(demand -> UiFormat.appointmentType(demand.appointmentType()))
+                .setHeader(I18n.t("staff.demand.column.appointmentType")).setAutoWidth(true).setFlexGrow(1);
+        demandGrid.addColumn(demand -> demand.postalCode() + " " + demand.location())
+                .setHeader(I18n.t("staff.demand.column.location")).setAutoWidth(true).setFlexGrow(1);
+        demandGrid.addColumn(PortalViews.StaffDemandView::patientCount)
+                .setHeader(I18n.t("staff.demand.column.patients")).setAutoWidth(true).setFlexGrow(0);
+        demandGrid.addColumn(PortalViews.StaffDemandView::shortNoticePatientCount)
+                .setHeader(I18n.t("staff.demand.column.shortNotice")).setAutoWidth(true).setFlexGrow(0);
+        demandGrid.addColumn(demand -> UiFormat.dateTime(demand.oldestRequestAt()))
+                .setHeader(I18n.t("staff.demand.column.oldest")).setAutoWidth(true).setFlexGrow(0);
+        demandGrid.setAllRowsVisible(true);
+        demandGrid.addClassName("workspace-grid");
     }
 
     private Div worklist() {
@@ -102,6 +130,7 @@ public class StaffView extends Composite<Div> implements HasDynamicTitle {
     }
 
     private void refresh() {
+        demandGrid.setItems(service.staffDemandCockpit());
         List<PortalViews.StaffRequestView> items = service.personalSearchWorklist();
         grid.setItems(items);
         if (selectedRequestId != null) {
@@ -131,6 +160,8 @@ public class StaffView extends Composite<Div> implements HasDynamicTitle {
                 meta(I18n.t("staff.meta.billing"), UiFormat.billingType(item.billingType())),
                 meta(I18n.t("staff.meta.language"), item.treatmentLanguage() == null
                         ? I18n.t("staff.language.noPreference") : UiFormat.language(item.treatmentLanguage())),
+                meta(I18n.t("staff.meta.availability"), UiFormat.availabilitySummary(
+                        item.availabilityMode(), item.windows(), item.dateRangeAvailability())),
                 meta(I18n.t("staff.meta.neededBy"), UiFormat.date(item.neededBy())));
         metadata.addClassName("metadata-grid");
         detail.add(metadata);

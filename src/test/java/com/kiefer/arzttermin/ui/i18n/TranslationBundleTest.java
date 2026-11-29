@@ -17,6 +17,18 @@ class TranslationBundleTest {
 
     private static final List<String> BUNDLES = List.of("common", "patient", "practice", "staff");
     private static final List<String> LANGUAGE_SUFFIXES = List.of("", "_en", "_tr", "_ar", "_uk", "_ru");
+    private static final List<String> PUBLIC_EXPERIENCE_KEYS = List.of(
+            "landing.title",
+            "landing.hero.title",
+            "landing.nav.login",
+            "landing.role.patient.title",
+            "landing.role.practice.title",
+            "landing.role.staff.title",
+            "login.roles.title",
+            "login.role.patient.copy",
+            "login.role.practice.copy",
+            "login.role.staff.copy",
+            "login.back");
 
     @Test
     void everyTranslationBundleHasTheSameCompleteKeySet() throws IOException {
@@ -43,6 +55,12 @@ class TranslationBundleTest {
             assertThat(I18n.translate("login.welcome", language.toLocale()))
                     .isNotBlank()
                     .isNotEqualTo("login.welcome");
+            for (String key : PUBLIC_EXPERIENCE_KEYS) {
+                assertThat(I18n.translate(key, language.toLocale()))
+                        .as("Translation of %s for %s", key, language)
+                        .isNotBlank()
+                        .isNotEqualTo(key);
+            }
             assertThat(SupportedLanguage.fromLocale(language.toLocale())).isEqualTo(language);
         }
 

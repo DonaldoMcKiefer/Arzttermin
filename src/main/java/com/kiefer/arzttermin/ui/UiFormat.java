@@ -1,9 +1,12 @@
 package com.kiefer.arzttermin.ui;
 
 import com.kiefer.arzttermin.domain.AppointmentType;
+import com.kiefer.arzttermin.domain.AvailabilityMode;
+import com.kiefer.arzttermin.domain.AvailabilityWindow;
 import com.kiefer.arzttermin.domain.BillingType;
 import com.kiefer.arzttermin.domain.ContactChannel;
 import com.kiefer.arzttermin.domain.ContactResponse;
+import com.kiefer.arzttermin.domain.DateRangeAvailability;
 import com.kiefer.arzttermin.domain.FeeStatus;
 import com.kiefer.arzttermin.domain.PersonalSearchStatus;
 import com.kiefer.arzttermin.domain.PracticeAppointmentStatus;
@@ -15,13 +18,17 @@ import com.kiefer.arzttermin.domain.SupportedLanguage;
 import com.kiefer.arzttermin.ui.i18n.I18n;
 
 import java.text.NumberFormat;
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.FormatStyle;
+import java.time.format.TextStyle;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Currency;
+import java.util.List;
 import java.util.Locale;
 import java.util.stream.Collectors;
 
@@ -48,6 +55,37 @@ final class UiFormat {
         if (value == null) return "–";
         return DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
                 .withLocale(locale()).format(value);
+    }
+
+    static String availabilitySummary(
+            AvailabilityMode mode,
+            List<AvailabilityWindow> windows,
+            DateRangeAvailability range) {
+        if (mode == AvailabilityMode.DATE_RANGE && range != null) {
+            String weekdays = Arrays.stream(DayOfWeek.values())
+                    .filter(range.weekdays()::contains)
+                    .map(day -> day.getDisplayName(TextStyle.SHORT, locale()))
+                    .collect(Collectors.joining(", "));
+            return I18n.t("common.availability.date_range",
+                    date(range.dateFrom()), date(range.dateTo()), weekdays,
+                    time(range.timeFrom()), time(range.timeTo()));
+        }
+        if (windows == null || windows.isEmpty()) {
+            return I18n.t("common.not_specified");
+        }
+        return windows.stream().map(UiFormat::availabilityWindow)
+                .collect(Collectors.joining("; "));
+    }
+
+    private static String availabilityWindow(AvailabilityWindow window) {
+        if (window.getStart().toLocalDate().equals(window.getEnd().toLocalDate())) {
+            return I18n.t("common.availability.specific_day",
+                    date(window.getStart().toLocalDate()),
+                    time(window.getStart().toLocalTime()),
+                    time(window.getEnd().toLocalTime()));
+        }
+        return I18n.t("common.availability.specific_range",
+                dateTime(window.getStart()), dateTime(window.getEnd()));
     }
 
     static String euros(int cents) {

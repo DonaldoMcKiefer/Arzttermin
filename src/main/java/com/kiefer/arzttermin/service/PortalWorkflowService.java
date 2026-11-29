@@ -22,8 +22,10 @@ import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
 import java.util.Currency;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Service
 public class PortalWorkflowService {
@@ -84,16 +86,25 @@ public class PortalWorkflowService {
     public UUID createSearchRequest(SearchRequestCommand command) {
         PatientProfile patient = patientProfiles.findByUsername(currentActor.username())
                 .orElseThrow(() -> new PortalException("Für dieses Demokonto fehlt das Patientenprofil."));
+        validateSearchAvailability(command);
         String effectivePostalCode = command.postalCode().isBlank() ? patient.getPostalCode() : command.postalCode();
         String effectiveCity = command.city().isBlank() ? patient.getCity() : command.city();
         PostalCodeGeoService.GeoPoint point = geoService.resolve(effectivePostalCode)
                 .orElse(new PostalCodeGeoService.GeoPoint(0, 0));
-        SearchRequest request = new SearchRequest(
-                patient, command.specialty(), command.appointmentType(), effectiveCity, effectivePostalCode,
-                point.latitude(), point.longitude(), command.radiusKm(), command.availabilityWindows(),
-                command.shortNotice(), command.newPatient(), command.treatmentLanguage(),
-                command.billingType(), command.serviceTier(),
-                command.neededBy(), Instant.now(clock));
+        SearchRequest request;
+        if (command.dateRangeAvailability() == null) {
+            request = new SearchRequest(
+                    patient, command.specialty(), command.appointmentType(), effectiveCity, effectivePostalCode,
+                    point.latitude(), point.longitude(), command.radiusKm(), command.availabilityWindows(),
+                    command.shortNotice(), command.newPatient(), command.treatmentLanguage(),
+                    command.billingType(), command.serviceTier(), command.neededBy(), Instant.now(clock));
+        } else {
+            request = new SearchRequest(
+                    patient, command.specialty(), command.appointmentType(), effectiveCity, effectivePostalCode,
+                    point.latitude(), point.longitude(), command.radiusKm(), command.dateRangeAvailability(),
+                    command.shortNotice(), command.newPatient(), command.treatmentLanguage(),
+                    command.billingType(), command.serviceTier(), command.neededBy(), Instant.now(clock));
+        }
         return searchRequests.save(request).getId();
     }
 
@@ -345,6 +356,25 @@ public class PortalWorkflowService {
 
     @PreAuthorize("hasRole('PRACTICE')")
     @Transactional(readOnly = true)
+    public PortalViews.PracticeDemandView ownPracticeDemand() {
+        List<AppointmentSlot> availableSlots = slots
+                .findByPractice_UsernameOrderByStartAtDesc(currentActor.username()).stream()
+                .filter(slot -> slot.getStatus() == SlotStatus.AVAILABLE)
+                .toList();
+        if (availableSlots.isEmpty()) {
+            return new PortalViews.PracticeDemandView(0, 0);
+        }
+
+        long matchingPatients = searchRequests.findByStatusOrderByCreatedAtAsc(SearchRequestStatus.OPEN).stream()
+                .filter(request -> availableSlots.stream().anyMatch(slot -> matches(slot, request)))
+                .map(request -> request.getPatient().getId())
+                .distinct()
+                .count();
+        return new PortalViews.PracticeDemandView(availableSlots.size(), matchingPatients);
+    }
+
+    @PreAuthorize("hasRole('PRACTICE')")
+    @Transactional(readOnly = true)
     public List<PortalViews.PracticeMatchView> matchingRequests(UUID slotId) {
         AppointmentSlot slot = slots.findByIdAndPractice_Username(slotId, currentActor.username())
                 .orElseThrow(() -> new PortalException("Der Termin wurde nicht gefunden oder gehört zu einer anderen Praxis."));
@@ -424,6 +454,42 @@ public class PortalWorkflowService {
     }
 
     @PreAuthorize("hasRole('STAFF')")
+    @Transactional(readOnly = true)
+    public List<PortalViews.StaffDemandView> staffDemandCockpit() {
+        Map<StaffDemandKey, List<SearchRequest>> grouped = searchRequests
+                .findByStatusOrderByCreatedAtAsc(SearchRequestStatus.OPEN).stream()
+                .collect(Collectors.groupingBy(request -> new StaffDemandKey(
+                        request.getSpecialty(), request.getAppointmentType(), request.getPostalCode())));
+
+        return grouped.entrySet().stream()
+                .map(entry -> {
+                    List<SearchRequest> requests = entry.getValue();
+                    SearchRequest oldest = requests.stream()
+                            .min(Comparator.comparing(SearchRequest::getCreatedAt))
+                            .orElseThrow();
+                    long patientCount = requests.stream()
+                            .map(request -> request.getPatient().getId())
+                            .distinct()
+                            .count();
+                    long shortNoticePatientCount = requests.stream()
+                            .filter(SearchRequest::isShortNotice)
+                            .map(request -> request.getPatient().getId())
+                            .distinct()
+                            .count();
+                    StaffDemandKey key = entry.getKey();
+                    return new PortalViews.StaffDemandView(
+                            key.specialty(), key.appointmentType(), key.postalCode(), oldest.getLocationText(),
+                            patientCount, shortNoticePatientCount, local(oldest.getCreatedAt()));
+                })
+                .sorted(Comparator.comparingLong(PortalViews.StaffDemandView::patientCount).reversed()
+                        .thenComparing(PortalViews.StaffDemandView::oldestRequestAt)
+                        .thenComparing(demand -> demand.specialty().name())
+                        .thenComparing(demand -> demand.appointmentType().name())
+                        .thenComparing(PortalViews.StaffDemandView::postalCode))
+                .toList();
+    }
+
+    @PreAuthorize("hasRole('STAFF')")
     @Transactional
     public UUID addPracticeContact(UUID requestId, ContactCommand command) {
         SearchRequest request = searchRequests.findByIdForUpdate(requestId)
@@ -495,10 +561,7 @@ public class PortalWorkflowService {
         if (request.getTreatmentLanguage() != null
                 && !slot.getPractice().getTreatmentLanguages().contains(request.getTreatmentLanguage())) return false;
         if (!geoService.isWithinRadius(request.getPostalCode(), slot.getPractice().getPostalCode(), request.getRadiusKm())) return false;
-        LocalDateTime slotEnd = slot.getStartAt().plusMinutes(slot.getDurationMinutes());
-        boolean withinWindow = request.getAvailabilityWindows().stream()
-                .anyMatch(window -> !slot.getStartAt().isBefore(window.getStart()) && !slotEnd.isAfter(window.getEnd()));
-        if (!withinWindow) return false;
+        if (!request.isAvailableFor(slot.getStartAt(), slot.getDurationMinutes())) return false;
         if (request.getNeededBy() != null && slot.getStartAt().toLocalDate().isAfter(request.getNeededBy())) return false;
         long hoursUntilSlot = ChronoUnit.HOURS.between(LocalDateTime.now(clock), slot.getStartAt());
         return hoursUntilSlot >= 48 || request.isShortNotice();
@@ -508,6 +571,7 @@ public class PortalWorkflowService {
         return new PortalViews.PatientRequestView(
                 request.getId(), request.getSpecialty(), request.getAppointmentType(), request.getLocationText(),
                 request.getPostalCode(), request.getRadiusKm(), List.copyOf(request.getAvailabilityWindows()),
+                request.getAvailabilityMode(), request.getDateRangeAvailability(),
                 request.isShortNotice(), request.isNewPatient(), request.getTreatmentLanguage(),
                 request.getBillingType(), request.getServiceTier(),
                 request.getNeededBy(), request.getStatus(), local(request.getCreatedAt()));
@@ -585,7 +649,8 @@ public class PortalWorkflowService {
         return new PortalViews.PracticeMatchView(
                 request.getId(), request.getPatient().getDisplayName(), local(request.getCreatedAt()),
                 request.getSpecialty(), request.getAppointmentType(), request.getPostalCode() + " " + request.getLocationText(),
-                roundDistance(distance), List.copyOf(request.getAvailabilityWindows()), request.isShortNotice(),
+                roundDistance(distance), List.copyOf(request.getAvailabilityWindows()), request.getAvailabilityMode(),
+                request.getDateRangeAvailability(), request.isShortNotice(),
                 request.isNewPatient(), request.getTreatmentLanguage(), request.getBillingType());
     }
 
@@ -598,8 +663,46 @@ public class PortalWorkflowService {
         return new PortalViews.StaffRequestView(
                 request.getId(), request.getPatient().getDisplayName(), request.getSpecialty(), request.getAppointmentType(),
                 request.getPostalCode() + " " + request.getLocationText(), request.getRadiusKm(),
-                request.getTreatmentLanguage(), request.getBillingType(),
+                List.copyOf(request.getAvailabilityWindows()), request.getAvailabilityMode(),
+                request.getDateRangeAvailability(), request.getTreatmentLanguage(), request.getBillingType(),
                 request.getNeededBy(), request.getPersonalSearchStatus(), request.getStatus(), local(request.getCreatedAt()), contactViews);
+    }
+
+    private void validateSearchAvailability(SearchRequestCommand command) {
+        LocalDateTime now = LocalDateTime.now(clock);
+        DateRangeAvailability range = command.dateRangeAvailability();
+        if (range == null) {
+            boolean containsExpiredWindow = command.availabilityWindows().stream()
+                    .anyMatch(window -> !window.getEnd().isAfter(now));
+            if (containsExpiredWindow) {
+                throw new PortalException("Zeitfenster müssen zumindest teilweise in der Zukunft liegen.");
+            }
+            return;
+        }
+
+        LocalDate today = LocalDate.now(clock);
+        if (range.dateFrom().isBefore(today)) {
+            throw new PortalException("Der gewünschte Zeitraum darf nicht in der Vergangenheit beginnen.");
+        }
+
+        LocalDate effectiveDateTo = range.dateTo();
+        if (command.neededBy() != null) {
+            if (command.neededBy().isBefore(range.dateFrom())) {
+                throw new PortalException("Der späteste Termin darf nicht vor dem Beginn des Zeitraums liegen.");
+            }
+            if (command.neededBy().isBefore(effectiveDateTo)) {
+                effectiveDateTo = command.neededBy();
+            }
+        }
+
+        LocalDate finalDateTo = effectiveDateTo;
+        boolean hasFutureWindow = range.dateFrom().datesUntil(finalDateTo.plusDays(1))
+                .filter(date -> range.weekdays().contains(date.getDayOfWeek()))
+                .anyMatch(date -> date.atTime(range.timeTo()).isAfter(now));
+        if (!hasFutureWindow) {
+            throw new PortalException(
+                    "Der Zeitraum enthält kein zukünftiges Zeitfenster an den gewählten Wochentagen.");
+        }
     }
 
     private LocalDateTime local(Instant instant) {
@@ -618,5 +721,9 @@ public class PortalWorkflowService {
             return "Behandlungskosten nach GOÄ; die Praxis informiert separat über den voraussichtlichen Betrag.";
         }
         return "Behandlungskosten nach Versicherungsstatus; nicht in der Portalgebühr enthalten.";
+    }
+
+    private record StaffDemandKey(
+            Specialty specialty, AppointmentType appointmentType, String postalCode) {
     }
 }

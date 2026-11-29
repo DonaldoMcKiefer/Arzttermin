@@ -1,9 +1,11 @@
 package com.kiefer.arzttermin.ui;
 
 import com.kiefer.arzttermin.domain.AppointmentType;
+import com.kiefer.arzttermin.domain.AvailabilityMode;
 import com.kiefer.arzttermin.domain.AvailabilityWindow;
 import com.kiefer.arzttermin.domain.BillingType;
 import com.kiefer.arzttermin.domain.BookingStatus;
+import com.kiefer.arzttermin.domain.DateRangeAvailability;
 import com.kiefer.arzttermin.domain.FeeStatus;
 import com.kiefer.arzttermin.domain.OfferStatus;
 import com.kiefer.arzttermin.domain.SearchRequestStatus;
@@ -21,6 +23,7 @@ import com.vaadin.flow.component.Composite;
 import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.button.ButtonVariant;
 import com.vaadin.flow.component.checkbox.Checkbox;
+import com.vaadin.flow.component.checkbox.CheckboxGroup;
 import com.vaadin.flow.component.combobox.ComboBox;
 import com.vaadin.flow.component.confirmdialog.ConfirmDialog;
 import com.vaadin.flow.component.datepicker.DatePicker;
@@ -44,13 +47,17 @@ import com.vaadin.flow.router.HasDynamicTitle;
 import com.vaadin.flow.router.Route;
 import jakarta.annotation.security.RolesAllowed;
 
+import java.time.DayOfWeek;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.format.TextStyle;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import static com.kiefer.arzttermin.ui.i18n.I18n.t;
@@ -74,9 +81,17 @@ public class PatientView extends Composite<Div> implements HasDynamicTitle {
     private final RadioButtonGroup<BillingType> billingType = new RadioButtonGroup<>();
     private final RadioButtonGroup<ServiceTier> serviceTier = new RadioButtonGroup<>();
     private final DatePicker neededBy = new DatePicker(t("patient.form.needed_by"));
+    private final RadioButtonGroup<AvailabilityMode> availabilityMode = new RadioButtonGroup<>();
+    private final Div specificDatesPanel = new Div();
+    private final Div dateRangePanel = new Div();
     private final Div windowsContainer = new Div();
     private final List<WindowRow> windowRows = new ArrayList<>();
     private final Button addWindowButton = new Button(t("patient.form.add_window"), VaadinIcon.PLUS.create());
+    private final DatePicker rangeDateFrom = new DatePicker(t("patient.range.date_from"));
+    private final DatePicker rangeDateTo = new DatePicker(t("patient.range.date_to"));
+    private final CheckboxGroup<DayOfWeek> rangeWeekdays = new CheckboxGroup<>();
+    private final TimePicker rangeTimeFrom = new TimePicker(t("patient.range.time_from"));
+    private final TimePicker rangeTimeTo = new TimePicker(t("patient.range.time_to"));
     private final Button createRequestButton = new Button(t("patient.form.submit"), VaadinIcon.SEARCH.create());
     private final Div costPreview = new Div();
 
@@ -142,7 +157,7 @@ public class PatientView extends Composite<Div> implements HasDynamicTitle {
         Div availability = formSection(
                 t("patient.search.availability.title"),
                 t("patient.search.availability.subtitle"),
-                windowsContainer, addWindowButton);
+                createAvailabilitySelection());
 
         Div flexibility = new Div(shortNotice, newPatient);
         flexibility.addClassName("patient-checkboxes");
@@ -167,6 +182,24 @@ public class PatientView extends Composite<Div> implements HasDynamicTitle {
 
         card.add(heading, basics, availability, billing, tariff, actions);
         return card;
+    }
+
+    private Component createAvailabilitySelection() {
+        specificDatesPanel.addClassNames("availability-panel", "specific-dates-panel");
+        specificDatesPanel.add(windowsContainer, addWindowButton);
+
+        Div dates = new Div(rangeDateFrom, rangeDateTo);
+        dates.addClassName("range-date-fields");
+        Div times = new Div(rangeTimeFrom, rangeTimeTo);
+        times.addClassName("range-time-fields");
+        Paragraph helper = new Paragraph(t("patient.range.helper"));
+        helper.addClassName("range-helper");
+        dateRangePanel.addClassNames("availability-panel", "date-range-panel");
+        dateRangePanel.add(dates, rangeWeekdays, times, helper);
+
+        Div selection = new Div(availabilityMode, specificDatesPanel, dateRangePanel);
+        selection.addClassName("availability-selection");
+        return selection;
     }
 
     private Component createResultsArea() {
@@ -272,6 +305,7 @@ public class PatientView extends Composite<Div> implements HasDynamicTitle {
             if (!personal) {
                 neededBy.clear();
             }
+            updateNeededByMinimum();
             updateCostPreview();
         });
 
@@ -281,14 +315,91 @@ public class PatientView extends Composite<Div> implements HasDynamicTitle {
         neededBy.setVisible(false);
         neededBy.setHelperText(t("patient.form.needed_by.helper"));
 
+        availabilityMode.setLabel(t("patient.availability.mode.label"));
+        availabilityMode.setItems(AvailabilityMode.SPECIFIC_DATES, AvailabilityMode.DATE_RANGE);
+        availabilityMode.setItemLabelGenerator(mode -> t(mode == AvailabilityMode.SPECIFIC_DATES
+                ? "patient.availability.mode.specific" : "patient.availability.mode.range"));
+        availabilityMode.setRequiredIndicatorVisible(true);
+        availabilityMode.setValue(AvailabilityMode.SPECIFIC_DATES);
+        availabilityMode.addValueChangeListener(event -> updateAvailabilityMode());
+
         windowsContainer.addClassName("availability-windows");
         addWindowButton.addClassName("add-window-button");
         addWindowButton.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
         addWindowButton.addClickListener(event -> addWindowRow(true));
 
+        configureDateRangeFields();
+        updateAvailabilityMode();
+
         createRequestButton.addClassName("create-request-button");
         createRequestButton.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
         createRequestButton.addClickListener(event -> createRequest());
+    }
+
+    private void configureDateRangeFields() {
+        LocalDate tomorrow = LocalDate.now().plusDays(1);
+        rangeDateFrom.setLocale(I18n.currentLocale());
+        rangeDateFrom.setMin(LocalDate.now());
+        rangeDateFrom.setValue(tomorrow);
+        rangeDateFrom.setRequiredIndicatorVisible(true);
+
+        rangeDateTo.setLocale(I18n.currentLocale());
+        rangeDateTo.setMin(tomorrow);
+        rangeDateTo.setMax(tomorrow.plusDays(DateRangeAvailability.MAX_DAYS - 1L));
+        rangeDateTo.setValue(tomorrow.plusDays(13));
+        rangeDateTo.setRequiredIndicatorVisible(true);
+
+        rangeDateFrom.addValueChangeListener(event -> {
+            LocalDate from = event.getValue() == null ? LocalDate.now() : event.getValue();
+            LocalDate latest = from.plusDays(DateRangeAvailability.MAX_DAYS - 1L);
+            rangeDateTo.setMin(from);
+            rangeDateTo.setMax(latest);
+            LocalDate currentTo = rangeDateTo.getValue();
+            if (currentTo != null && (currentTo.isBefore(from) || currentTo.isAfter(latest))) {
+                rangeDateTo.setValue(from.plusDays(13));
+            }
+            updateNeededByMinimum();
+        });
+
+        rangeWeekdays.setLabel(t("patient.range.weekdays"));
+        rangeWeekdays.setItems(DayOfWeek.values());
+        rangeWeekdays.setItemLabelGenerator(this::weekdayLabel);
+        rangeWeekdays.setValue(EnumSet.range(DayOfWeek.MONDAY, DayOfWeek.FRIDAY));
+        rangeWeekdays.setRequiredIndicatorVisible(true);
+        rangeWeekdays.addClassName("range-weekdays");
+
+        rangeTimeFrom.setLocale(I18n.currentLocale());
+        rangeTimeFrom.setStep(Duration.ofMinutes(30));
+        rangeTimeFrom.setValue(LocalTime.of(8, 0));
+        rangeTimeFrom.setRequiredIndicatorVisible(true);
+        rangeTimeTo.setLocale(I18n.currentLocale());
+        rangeTimeTo.setStep(Duration.ofMinutes(30));
+        rangeTimeTo.setValue(LocalTime.of(18, 0));
+        rangeTimeTo.setRequiredIndicatorVisible(true);
+    }
+
+    private void updateAvailabilityMode() {
+        boolean specificDates = availabilityMode.getValue() != AvailabilityMode.DATE_RANGE;
+        specificDatesPanel.setVisible(specificDates);
+        dateRangePanel.setVisible(!specificDates);
+        addWindowButton.setVisible(specificDates && windowRows.size() < 3);
+        if (specificDates) {
+            clearDateRangeValidation();
+        } else {
+            windowRows.forEach(WindowRow::clearValidation);
+        }
+        updateNeededByMinimum();
+    }
+
+    private void updateNeededByMinimum() {
+        LocalDate minimum = availabilityMode.getValue() == AvailabilityMode.DATE_RANGE
+                && rangeDateFrom.getValue() != null
+                ? rangeDateFrom.getValue()
+                : LocalDate.now();
+        neededBy.setMin(minimum);
+        if (neededBy.getValue() != null && neededBy.getValue().isBefore(minimum)) {
+            neededBy.clear();
+        }
     }
 
     private void addWindowRow(boolean removable) {
@@ -316,11 +427,22 @@ public class PatientView extends Composite<Div> implements HasDynamicTitle {
             return;
         }
 
-        List<AvailabilityWindow> windows = windowRows.stream().map(WindowRow::toWindow).toList();
-        SearchRequestCommand command = new SearchRequestCommand(
-                specialty.getValue(), appointmentType.getValue(), city.getValue(), postalCode.getValue(),
-                radius.getValue(), windows, shortNotice.getValue(), newPatient.getValue(),
-                treatmentLanguage.getValue(), billingType.getValue(), serviceTier.getValue(), neededBy.getValue());
+        SearchRequestCommand command;
+        if (availabilityMode.getValue() == AvailabilityMode.DATE_RANGE) {
+            DateRangeAvailability range = new DateRangeAvailability(
+                    rangeDateFrom.getValue(), rangeDateTo.getValue(), Set.copyOf(rangeWeekdays.getValue()),
+                    rangeTimeFrom.getValue(), rangeTimeTo.getValue());
+            command = new SearchRequestCommand(
+                    specialty.getValue(), appointmentType.getValue(), city.getValue(), postalCode.getValue(),
+                    radius.getValue(), range, shortNotice.getValue(), newPatient.getValue(),
+                    treatmentLanguage.getValue(), billingType.getValue(), serviceTier.getValue(), neededBy.getValue());
+        } else {
+            List<AvailabilityWindow> windows = windowRows.stream().map(WindowRow::toWindow).toList();
+            command = new SearchRequestCommand(
+                    specialty.getValue(), appointmentType.getValue(), city.getValue(), postalCode.getValue(),
+                    radius.getValue(), windows, shortNotice.getValue(), newPatient.getValue(),
+                    treatmentLanguage.getValue(), billingType.getValue(), serviceTier.getValue(), neededBy.getValue());
+        }
 
         createRequestButton.setEnabled(false);
         try {
@@ -351,10 +473,50 @@ public class PatientView extends Composite<Div> implements HasDynamicTitle {
                 && radius.getValue() >= 1 && radius.getValue() <= 100);
         valid &= required(billingType, billingType.getValue() != null);
         valid &= required(serviceTier, serviceTier.getValue() != null);
-        for (WindowRow row : windowRows) {
-            valid &= row.validate();
+        valid &= required(availabilityMode, availabilityMode.getValue() != null);
+        if (availabilityMode.getValue() == AvailabilityMode.DATE_RANGE) {
+            valid &= validateDateRange();
+        } else {
+            for (WindowRow row : windowRows) {
+                valid &= row.validate();
+            }
         }
         return valid;
+    }
+
+    private boolean validateDateRange() {
+        LocalDate from = rangeDateFrom.getValue();
+        LocalDate to = rangeDateTo.getValue();
+        boolean fromValid = from != null && !from.isBefore(LocalDate.now());
+        boolean toValid = to != null && fromValid && !to.isBefore(from)
+                && !to.isAfter(from.plusDays(DateRangeAvailability.MAX_DAYS - 1L));
+        boolean weekdaysValid = !rangeWeekdays.getValue().isEmpty();
+        if (toValid && weekdaysValid) {
+            weekdaysValid = from.datesUntil(to.plusDays(1))
+                    .anyMatch(date -> rangeWeekdays.getValue().contains(date.getDayOfWeek()));
+        }
+        boolean timeFromValid = rangeTimeFrom.getValue() != null;
+        boolean timeToValid = rangeTimeTo.getValue() != null && timeFromValid
+                && rangeTimeTo.getValue().isAfter(rangeTimeFrom.getValue());
+
+        rangeDateFrom.setInvalid(!fromValid);
+        rangeDateFrom.setErrorMessage(t("patient.range.error.start"));
+        rangeDateTo.setInvalid(!toValid);
+        rangeDateTo.setErrorMessage(t("patient.range.error.end"));
+        rangeWeekdays.setInvalid(!weekdaysValid);
+        rangeWeekdays.setErrorMessage(t("patient.range.error.weekdays"));
+        rangeTimeFrom.setInvalid(!timeFromValid);
+        rangeTimeTo.setInvalid(!timeToValid);
+        rangeTimeTo.setErrorMessage(t("patient.range.error.time"));
+        return fromValid && toValid && weekdaysValid && timeFromValid && timeToValid;
+    }
+
+    private void clearDateRangeValidation() {
+        rangeDateFrom.setInvalid(false);
+        rangeDateTo.setInvalid(false);
+        rangeWeekdays.setInvalid(false);
+        rangeTimeFrom.setInvalid(false);
+        rangeTimeTo.setInvalid(false);
     }
 
     private boolean required(com.vaadin.flow.component.HasValidation component, boolean valid) {
@@ -534,10 +696,11 @@ public class PatientView extends Composite<Div> implements HasDynamicTitle {
 
         Div windows = new Div();
         windows.addClassName("request-windows");
-        Span label = new Span(t("patient.fact.time_windows"));
+        Span label = new Span(t("patient.fact.availability_period"));
         label.addClassName("fact-label");
         windows.add(label);
-        request.windows().forEach(window -> windows.add(new Span(formatWindow(window))));
+        windows.add(new Span(UiFormat.availabilitySummary(
+                request.availabilityMode(), request.windows(), request.dateRangeAvailability())));
 
         Div footer = new Div();
         footer.addClassName("data-card-footer");
@@ -875,14 +1038,8 @@ public class PatientView extends Composite<Div> implements HasDynamicTitle {
         return t(value ? "patient.value.yes" : "patient.value.no");
     }
 
-    private String formatWindow(AvailabilityWindow window) {
-        if (window.getStart().toLocalDate().equals(window.getEnd().toLocalDate())) {
-            return t("patient.window.same_day",
-                    UiFormat.date(window.getStart().toLocalDate()),
-                    UiFormat.time(window.getStart().toLocalTime()),
-                    UiFormat.time(window.getEnd().toLocalTime()));
-        }
-        return t("patient.window.range", UiFormat.dateTime(window.getStart()), UiFormat.dateTime(window.getEnd()));
+    private String weekdayLabel(DayOfWeek weekday) {
+        return weekday.getDisplayName(TextStyle.FULL, I18n.currentLocale());
     }
 
     private void showError(String message) {
@@ -948,6 +1105,12 @@ public class PatientView extends Composite<Div> implements HasDynamicTitle {
                 end.setErrorMessage(t("patient.window.error.end"));
             }
             return dateValid && startValid && endValid;
+        }
+
+        private void clearValidation() {
+            date.setInvalid(false);
+            start.setInvalid(false);
+            end.setInvalid(false);
         }
 
         private AvailabilityWindow toWindow() {

@@ -4,7 +4,7 @@ Vaadin-Portal zur Vermittlung kurzfristig frei gewordener Arzttermine. Das MVP b
 
 > **Nur Demo:** Alle Personen, Praxen und Termine sind synthetisch. Zahlungen werden simuliert und der klar gekennzeichnete lokale Demo-Kalender hat keine Verbindung zu einer Praxissoftware.
 
-Die lokale Radiusberechnung verwendet für den Pilotbetrieb ausschließlich synthetische Berliner Koordinaten (PLZ 10115, 10117, 10119 und 10999). Eine spätere Geocoding-Anbindung ist hinter dem Ortsdienst austauschbar.
+Die lokale Radiusberechnung verwendet für den Pilotbetrieb ausschließlich synthetische Berliner Koordinaten (PLZ 10115, 10117, 10119, 10178, 10247, 10435, 10437, 10961 und 10999). Eine spätere Geocoding-Anbindung ist hinter dem Ortsdienst austauschbar.
 
 ## Voraussetzungen und Start
 
@@ -30,9 +30,18 @@ Das Passwort lautet für alle Konten `demo`.
 | Praxis | `praxis.haut` | Hautarztpraxis |
 | Portalteam | `portal.mia` | Arbeitsliste persönlicher Suchen |
 
-Beim ersten Start werden ein Hautkrebs-Screening **morgen 10:30** sowie passende Suchanfragen angelegt. Anna ist die älteste passende Anfrage und steht deshalb standardmäßig oben. Der Tarif ist für die Praxis nicht sichtbar und beeinflusst die Reihenfolge nicht.
+Beim ersten Start werden **15 synthetische Praxen und 348 freie Termine** angelegt. Die wöchentlichen Terminmuster verteilen sich über alle Fachrichtungen und Wochentage; der Horizont reicht von morgen bis zum 90. Tag ab heute. Ein Hautkrebs-Screening **morgen 10:30** sowie passende Suchanfragen bleiben als geführter Demo-Fall bestehen; Anna ist die älteste passende Anfrage und steht deshalb standardmäßig oben. Der Tarif ist für die Praxis nicht sichtbar und beeinflusst die Reihenfolge nicht. Ein erneuter Start am selben Tag erzeugt keine Duplikate.
 
 ## Ablauf selbst testen
+
+### Einzelne Tage oder Zeitraum suchen
+
+1. Als Patient:in anmelden und eine neue Terminsuche öffnen.
+2. Unter **Wann können Sie?** entweder bis zu drei **bestimmte Tage** mit Uhrzeiten angeben oder **Zeitraum** wählen.
+3. Für einen Zeitraum Start- und Enddatum, die gewünschten Wochentage sowie eine täglich gültige Von-/Bis-Uhrzeit festlegen.
+4. Die Suche starten. Ein Termin passt nur, wenn sein Datum und Wochentag gewählt sind und er mit seiner vollständigen Dauer in das tägliche Zeitfenster fällt.
+
+Ein Zeitraum ist inklusive Start- und Enddatum und auf maximal 90 Kalendertage begrenzt.
 
 ### Bestandstermine und Ausfälle
 

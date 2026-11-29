@@ -53,6 +53,7 @@ public class PracticeView extends Composite<Div> implements HasDynamicTitle {
             new Grid<>(PortalViews.PracticeAppointmentView.class, false);
     private final Div appointmentDetail = new Div();
     private final Grid<PortalViews.PracticeSlotView> slotGrid = new Grid<>(PortalViews.PracticeSlotView.class, false);
+    private final Div demandNotice = new Div();
     private final Div detail = new Div();
     private final MultiSelectComboBox<SupportedLanguage> treatmentLanguages = new MultiSelectComboBox<>();
     private UUID selectedAppointmentId;
@@ -62,7 +63,9 @@ public class PracticeView extends Composite<Div> implements HasDynamicTitle {
         this.service = service;
         Div page = getContent();
         page.addClassNames("content-page", "workspace-page");
-        page.add(header(), languageProfile(), calendarNotice(), appointmentsPanel(), appointmentDetail, slotsPanel(), detail);
+        page.add(header(), demandNotice, languageProfile(), calendarNotice(),
+                appointmentsPanel(), appointmentDetail, slotsPanel(), detail);
+        demandNotice.addClassNames("notice-card", "practice-demand-card");
         appointmentDetail.addClassName("workspace-detail");
         detail.addClassName("workspace-detail");
         configureAppointmentGrid();
@@ -112,6 +115,7 @@ public class PracticeView extends Composite<Div> implements HasDynamicTitle {
                     throw new PortalException(I18n.t("practice.languages.required"));
                 }
                 service.updatePracticeTreatmentLanguages(selected);
+                refresh();
                 success(I18n.t("practice.languages.saved"));
             } catch (RuntimeException exception) {
                 error(I18n.userMessage(exception));
@@ -198,6 +202,7 @@ public class PracticeView extends Composite<Div> implements HasDynamicTitle {
     }
 
     private void refresh() {
+        renderDemandNotice();
         List<PortalViews.PracticeAppointmentView> appointments = service.practiceAppointments();
         appointmentGrid.setItems(appointments);
         if (selectedAppointmentId != null) {
@@ -216,6 +221,38 @@ public class PracticeView extends Composite<Div> implements HasDynamicTitle {
                         selectedSlotId = null;
                         detail.removeAll();
                     });
+        }
+    }
+
+    private void renderDemandNotice() {
+        PortalViews.PracticeDemandView demand = service.ownPracticeDemand();
+        demandNotice.removeAll();
+
+        String title;
+        String body;
+        Button action = null;
+        if (demand.availableSlotCount() == 0) {
+            title = I18n.t("practice.demand.noSlots.title");
+            body = I18n.t("practice.demand.noSlots.body");
+            action = new Button(I18n.t("practice.demand.noSlots.action"), VaadinIcon.PLUS.create(),
+                    event -> openCreateDialog());
+            action.addThemeVariants(ButtonVariant.LUMO_PRIMARY, ButtonVariant.LUMO_SMALL);
+        } else if (demand.matchingPatientCount() == 0) {
+            title = I18n.t("practice.demand.none.title");
+            body = I18n.t("practice.demand.none.body");
+        } else if (demand.matchingPatientCount() < 3) {
+            title = I18n.t("practice.demand.first.title");
+            body = I18n.t("practice.demand.first.body");
+        } else {
+            title = I18n.t("practice.demand.many.title", demand.matchingPatientCount());
+            body = I18n.t("practice.demand.many.body");
+        }
+
+        Div copy = new Div(strong(title), new Paragraph(body));
+        copy.addClassName("practice-demand-copy");
+        demandNotice.add(VaadinIcon.SEARCH.create(), copy);
+        if (action != null) {
+            demandNotice.add(action);
         }
     }
 
@@ -504,7 +541,9 @@ public class PracticeView extends Composite<Div> implements HasDynamicTitle {
         grid.addColumn(match -> match.treatmentLanguage() == null
                         ? I18n.t("practice.language.noPreference") : UiFormat.language(match.treatmentLanguage()))
                 .setHeader(I18n.t("practice.column.language")).setAutoWidth(true);
-        grid.addColumn(match -> formatWindows(match.windows())).setHeader(I18n.t("practice.column.window")).setAutoWidth(true);
+        grid.addColumn(match -> UiFormat.availabilitySummary(
+                        match.availabilityMode(), match.windows(), match.dateRangeAvailability()))
+                .setHeader(I18n.t("practice.column.window")).setAutoWidth(true);
         grid.addColumn(match -> match.shortNotice()
                 ? I18n.t("practice.value.yes") : I18n.t("practice.value.no"))
                 .setHeader(I18n.t("practice.column.shortNotice")).setAutoWidth(true);
@@ -671,13 +710,6 @@ public class PracticeView extends Composite<Div> implements HasDynamicTitle {
         Div item = new Div(new Span(label), strong(value));
         item.addClassName("metadata-item");
         return item;
-    }
-
-    private String formatWindows(List<AvailabilityWindow> windows) {
-        return String.join("; ", windows.stream()
-                .map(window -> I18n.t("practice.window.range",
-                        UiFormat.dateTime(window.getStart()), UiFormat.time(window.getEnd().toLocalTime())))
-                .toList());
     }
 
     private Div infoBlock(String title, String text) {

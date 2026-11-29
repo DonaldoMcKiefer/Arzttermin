@@ -43,6 +43,8 @@ import java.util.Set;
 public class DemoDataInitializer implements ApplicationRunner {
 
     private static final String PRIMARY_PRACTICE_USERNAME = "praxis.haut";
+    private static final int DEMO_HORIZON_DAYS = 90;
+    private static final int WEEKLY_INTERVAL_DAYS = 7;
 
     private final Clock clock;
     private final PatientProfileRepository patientProfiles;
@@ -72,7 +74,9 @@ public class DemoDataInitializer implements ApplicationRunner {
     @Override
     @Transactional
     public void run(ApplicationArguments arguments) {
-        LocalDate tomorrow = LocalDate.now(clock).plusDays(1);
+        LocalDate today = LocalDate.now(clock);
+        LocalDate tomorrow = today.plusDays(1);
+        LocalDate lastDemoDay = today.plusDays(DEMO_HORIZON_DAYS);
         Instant now = Instant.now(clock);
 
         for (PracticeSeed seed : practiceSeeds()) {
@@ -80,7 +84,11 @@ public class DemoDataInitializer implements ApplicationRunner {
             List<AppointmentSlot> existingSlots = new ArrayList<>(appointmentSlots
                     .findByPractice_UsernameOrderByStartAtDesc(practice.getUsername()));
             for (SlotSeed slot : seed.slots()) {
-                ensureSlot(practice, existingSlots, LocalDateTime.of(tomorrow, slot.time()), slot);
+                LocalDate slotDay = tomorrow.plusDays(slot.firstDayOffset());
+                while (!slotDay.isAfter(lastDemoDay)) {
+                    ensureSlot(practice, existingSlots, LocalDateTime.of(slotDay, slot.time()), slot);
+                    slotDay = slotDay.plusDays(WEEKLY_INTERVAL_DAYS);
+                }
             }
         }
 
@@ -228,10 +236,10 @@ public class DemoDataInitializer implements ApplicationRunner {
                                 SupportedLanguage.TURKISH),
                         List.of(
                                 new SlotSeed(Specialty.DERMATOLOGY, AppointmentType.SKIN_CANCER_SCREENING,
-                                        LocalTime.of(10, 30), 20, Set.of(BillingType.STATUTORY), true,
+                                        LocalTime.of(10, 30), 0, 20, Set.of(BillingType.STATUTORY), true,
                                         "Kassenleistung; keine privaten Behandlungskosten"),
                                 new SlotSeed(Specialty.DERMATOLOGY, AppointmentType.SKIN_CANCER_SCREENING,
-                                        LocalTime.of(14, 30), 20, Set.of(BillingType.SELF_PAY), true,
+                                        LocalTime.of(14, 30), 0, 20, Set.of(BillingType.SELF_PAY), true,
                                         "Selbstzahlerleistung nach GOÄ; voraussichtlich 45–70 €"))),
                 new PracticeSeed(
                         "praxis.derma.friedrich",
@@ -241,7 +249,7 @@ public class DemoDataInitializer implements ApplicationRunner {
                                 SupportedLanguage.UKRAINIAN),
                         List.of(new SlotSeed(
                                 Specialty.DERMATOLOGY, AppointmentType.SKIN_CANCER_SCREENING,
-                                LocalTime.of(9, 0), 25,
+                                LocalTime.of(9, 0), 0, 25,
                                 Set.of(BillingType.STATUTORY, BillingType.PRIVATE), true,
                                 "Kassen- oder Privatleistung; mögliche Zusatzleistungen werden separat erläutert."))),
                 new PracticeSeed(
@@ -252,7 +260,7 @@ public class DemoDataInitializer implements ApplicationRunner {
                                 SupportedLanguage.RUSSIAN),
                         List.of(new SlotSeed(
                                 Specialty.DERMATOLOGY, AppointmentType.SKIN_CANCER_SCREENING,
-                                LocalTime.of(11, 45), 20,
+                                LocalTime.of(11, 45), 0, 20,
                                 Set.of(BillingType.STATUTORY, BillingType.SELF_PAY), true,
                                 "Kassenleistung oder Selbstzahlung nach GOÄ; Selbstzahler voraussichtlich 55–85 €."))),
                 new PracticeSeed(
@@ -263,7 +271,7 @@ public class DemoDataInitializer implements ApplicationRunner {
                                 SupportedLanguage.ARABIC),
                         List.of(new SlotSeed(
                                 Specialty.DERMATOLOGY, AppointmentType.SKIN_CANCER_SCREENING,
-                                LocalTime.of(13, 15), 25, allBillingTypes, true,
+                                LocalTime.of(13, 15), 0, 25, allBillingTypes, true,
                                 "Abrechnung je nach Auswahl; Selbstzahler voraussichtlich 60–95 €."))),
                 new PracticeSeed(
                         "praxis.ortho.spreebogen",
@@ -273,10 +281,10 @@ public class DemoDataInitializer implements ApplicationRunner {
                                 SupportedLanguage.RUSSIAN),
                         List.of(
                                 new SlotSeed(Specialty.ORTHOPEDICS, AppointmentType.CONSULTATION,
-                                        LocalTime.of(8, 30), 30, allBillingTypes, true,
+                                        LocalTime.of(8, 30), 1, 30, allBillingTypes, true,
                                         "Kassenleistung, Privatabrechnung oder Selbstzahlung nach GOÄ."),
                                 new SlotSeed(Specialty.ORTHOPEDICS, AppointmentType.ACUTE,
-                                        LocalTime.of(15, 0), 20,
+                                        LocalTime.of(15, 0), 4, 20,
                                         Set.of(BillingType.STATUTORY, BillingType.PRIVATE), true,
                                         "Kassen- oder Privatleistung; mögliche Zusatzleistungen separat."))),
                 new PracticeSeed(
@@ -287,11 +295,11 @@ public class DemoDataInitializer implements ApplicationRunner {
                                 SupportedLanguage.ARABIC),
                         List.of(
                                 new SlotSeed(Specialty.GYNECOLOGY, AppointmentType.CHECKUP,
-                                        LocalTime.of(9, 45), 30,
+                                        LocalTime.of(9, 45), 2, 30,
                                         Set.of(BillingType.STATUTORY, BillingType.PRIVATE), true,
                                         "Vorsorge im Leistungsumfang der gewählten Abrechnung; Zusatzleistungen separat."),
                                 new SlotSeed(Specialty.GYNECOLOGY, AppointmentType.CONSULTATION,
-                                        LocalTime.of(14, 0), 25,
+                                        LocalTime.of(14, 0), 5, 25,
                                         Set.of(BillingType.PRIVATE, BillingType.SELF_PAY), true,
                                         "Private oder Selbstzahlerleistung nach GOÄ; voraussichtlich 45–90 €."))),
                 new PracticeSeed(
@@ -302,10 +310,10 @@ public class DemoDataInitializer implements ApplicationRunner {
                                 SupportedLanguage.UKRAINIAN, SupportedLanguage.RUSSIAN),
                         List.of(
                                 new SlotSeed(Specialty.OPHTHALMOLOGY, AppointmentType.CHECKUP,
-                                        LocalTime.of(10, 15), 25, allBillingTypes, true,
+                                        LocalTime.of(10, 15), 3, 25, allBillingTypes, true,
                                         "Abrechnung nach gewählter Terminart; Selbstzahler nach GOÄ."),
                                 new SlotSeed(Specialty.OPHTHALMOLOGY, AppointmentType.ACUTE,
-                                        LocalTime.of(15, 10), 20,
+                                        LocalTime.of(15, 10), 6, 20,
                                         Set.of(BillingType.STATUTORY, BillingType.PRIVATE), true,
                                         "Kassen- oder Privatleistung; Diagnostik nach medizinischer Notwendigkeit."))),
                 new PracticeSeed(
@@ -316,10 +324,10 @@ public class DemoDataInitializer implements ApplicationRunner {
                                 SupportedLanguage.ARABIC),
                         List.of(
                                 new SlotSeed(Specialty.ENT, AppointmentType.CONSULTATION,
-                                        LocalTime.of(8, 45), 20, allBillingTypes, true,
+                                        LocalTime.of(8, 45), 1, 20, allBillingTypes, true,
                                         "Abrechnung passend zur Auswahl; Selbstzahler nach GOÄ."),
                                 new SlotSeed(Specialty.ENT, AppointmentType.ACUTE,
-                                        LocalTime.of(12, 30), 20,
+                                        LocalTime.of(12, 30), 4, 20,
                                         Set.of(BillingType.STATUTORY, BillingType.PRIVATE), true,
                                         "Kassen- oder Privatleistung; Zusatzdiagnostik separat."))),
                 new PracticeSeed(
@@ -330,12 +338,97 @@ public class DemoDataInitializer implements ApplicationRunner {
                                 SupportedLanguage.ARABIC, SupportedLanguage.UKRAINIAN),
                         List.of(
                                 new SlotSeed(Specialty.GENERAL_MEDICINE, AppointmentType.ACUTE,
-                                        LocalTime.of(9, 30), 15, allBillingTypes, true,
+                                        LocalTime.of(9, 30), 2, 15, allBillingTypes, true,
                                         "Abrechnung passend zur Auswahl; Selbstzahler nach GOÄ."),
                                 new SlotSeed(Specialty.GENERAL_MEDICINE, AppointmentType.CHECKUP,
-                                        LocalTime.of(14, 45), 30,
+                                        LocalTime.of(14, 45), 5, 30,
                                         Set.of(BillingType.STATUTORY, BillingType.PRIVATE), true,
-                                        "Kassen- oder Privatvorsorge; optionale Zusatzleistungen separat.")))
+                                        "Kassen- oder Privatvorsorge; optionale Zusatzleistungen separat."))),
+                new PracticeSeed(
+                        "praxis.hausarzt.kreuzberg",
+                        "Hausarztpraxis am Kottbusser Tor Demo",
+                        "Kottbusser Straße 13", "10999", "+49 30 555 0700", 52.4999, 13.4180,
+                        Set.of(SupportedLanguage.GERMAN, SupportedLanguage.ENGLISH,
+                                SupportedLanguage.TURKISH, SupportedLanguage.ARABIC),
+                        List.of(
+                                new SlotSeed(Specialty.GENERAL_MEDICINE, AppointmentType.ACUTE,
+                                        LocalTime.of(8, 15), 3, 15,
+                                        Set.of(BillingType.STATUTORY, BillingType.PRIVATE), true,
+                                        "Kassen- oder Privatleistung; Zusatzdiagnostik nur nach Rücksprache."),
+                                new SlotSeed(Specialty.GENERAL_MEDICINE, AppointmentType.CONSULTATION,
+                                        LocalTime.of(13, 30), 6, 25, allBillingTypes, true,
+                                        "Abrechnung passend zur Auswahl; Selbstzahler nach GOÄ."))),
+                new PracticeSeed(
+                        "praxis.ortho.prenzlauer",
+                        "Orthopädie Prenzlauer Berg Demo",
+                        "Schönhauser Allee 118", "10437", "+49 30 555 0701", 52.5432, 13.4137,
+                        Set.of(SupportedLanguage.GERMAN, SupportedLanguage.ENGLISH,
+                                SupportedLanguage.UKRAINIAN, SupportedLanguage.RUSSIAN),
+                        List.of(
+                                new SlotSeed(Specialty.ORTHOPEDICS, AppointmentType.CONSULTATION,
+                                        LocalTime.of(11, 0), 1, 30, allBillingTypes, true,
+                                        "Kassenleistung, Privatabrechnung oder Selbstzahlung nach GOÄ."),
+                                new SlotSeed(Specialty.ORTHOPEDICS, AppointmentType.FOLLOW_UP,
+                                        LocalTime.of(16, 0), 4, 20,
+                                        Set.of(BillingType.PRIVATE, BillingType.SELF_PAY), true,
+                                        "Privat- oder Selbstzahlerleistung nach GOÄ; voraussichtlich 35–75 €."))),
+                new PracticeSeed(
+                        "praxis.gyn.mitte",
+                        "Frauenärzte Alexanderplatz Demo",
+                        "Alexanderstraße 5", "10178", "+49 30 555 0702", 52.5214, 13.4142,
+                        Set.of(SupportedLanguage.GERMAN, SupportedLanguage.ENGLISH,
+                                SupportedLanguage.UKRAINIAN, SupportedLanguage.RUSSIAN),
+                        List.of(
+                                new SlotSeed(Specialty.GYNECOLOGY, AppointmentType.CHECKUP,
+                                        LocalTime.of(10, 0), 2, 30,
+                                        Set.of(BillingType.STATUTORY, BillingType.PRIVATE), true,
+                                        "Vorsorge im Leistungsumfang der gewählten Abrechnung; Zusatzleistungen separat."),
+                                new SlotSeed(Specialty.GYNECOLOGY, AppointmentType.CONSULTATION,
+                                        LocalTime.of(15, 30), 5, 25, allBillingTypes, true,
+                                        "Abrechnung passend zur Auswahl; Selbstzahler nach GOÄ."))),
+                new PracticeSeed(
+                        "praxis.augen.kreuzberg",
+                        "Augenzentrum Mehringdamm Demo",
+                        "Mehringdamm 52", "10961", "+49 30 555 0703", 52.4905, 13.3878,
+                        Set.of(SupportedLanguage.GERMAN, SupportedLanguage.ENGLISH,
+                                SupportedLanguage.TURKISH, SupportedLanguage.ARABIC),
+                        List.of(
+                                new SlotSeed(Specialty.OPHTHALMOLOGY, AppointmentType.ACUTE,
+                                        LocalTime.of(9, 15), 3, 20,
+                                        Set.of(BillingType.STATUTORY, BillingType.PRIVATE), true,
+                                        "Kassen- oder Privatleistung; Diagnostik nach medizinischer Notwendigkeit."),
+                                new SlotSeed(Specialty.OPHTHALMOLOGY, AppointmentType.CHECKUP,
+                                        LocalTime.of(14, 15), 6, 25, allBillingTypes, true,
+                                        "Abrechnung nach gewählter Terminart; Selbstzahler nach GOÄ."))),
+                new PracticeSeed(
+                        "praxis.hno.friedrich",
+                        "HNO Friedrichshain Demo",
+                        "Frankfurter Allee 35", "10247", "+49 30 555 0704", 52.5149, 13.4570,
+                        Set.of(SupportedLanguage.GERMAN, SupportedLanguage.ENGLISH,
+                                SupportedLanguage.RUSSIAN),
+                        List.of(
+                                new SlotSeed(Specialty.ENT, AppointmentType.CONSULTATION,
+                                        LocalTime.of(8, 15), 1, 20, allBillingTypes, true,
+                                        "Abrechnung passend zur Auswahl; Selbstzahler nach GOÄ."),
+                                new SlotSeed(Specialty.ENT, AppointmentType.FOLLOW_UP,
+                                        LocalTime.of(13, 45), 4, 20,
+                                        Set.of(BillingType.STATUTORY, BillingType.PRIVATE), true,
+                                        "Kassen- oder Privatleistung; Zusatzdiagnostik separat."))),
+                new PracticeSeed(
+                        "praxis.derma.prenzlauer",
+                        "Dermatologie Kollwitzplatz Demo",
+                        "Kollwitzstraße 68", "10435", "+49 30 555 0705", 52.5363, 13.4189,
+                        Set.of(SupportedLanguage.GERMAN, SupportedLanguage.ENGLISH,
+                                SupportedLanguage.TURKISH),
+                        List.of(
+                                new SlotSeed(Specialty.DERMATOLOGY, AppointmentType.SKIN_CANCER_SCREENING,
+                                        LocalTime.of(12, 0), 2, 25,
+                                        Set.of(BillingType.STATUTORY, BillingType.PRIVATE), true,
+                                        "Kassen- oder Privatleistung; mögliche Zusatzleistungen werden erläutert."),
+                                new SlotSeed(Specialty.DERMATOLOGY, AppointmentType.CONSULTATION,
+                                        LocalTime.of(16, 15), 5, 20,
+                                        Set.of(BillingType.PRIVATE, BillingType.SELF_PAY), true,
+                                        "Privat- oder Selbstzahlerleistung nach GOÄ; voraussichtlich 45–85 €.")))
         );
     }
 
@@ -355,9 +448,16 @@ public class DemoDataInitializer implements ApplicationRunner {
             Specialty specialty,
             AppointmentType appointmentType,
             LocalTime time,
+            int firstDayOffset,
             int durationMinutes,
             Set<BillingType> billingTypes,
             boolean acceptsNewPatients,
             String treatmentCostInformation) {
+
+        private SlotSeed {
+            if (firstDayOffset < 0 || firstDayOffset >= WEEKLY_INTERVAL_DAYS) {
+                throw new IllegalArgumentException("Der Startversatz muss zwischen 0 und 6 Tagen liegen.");
+            }
+        }
     }
 }

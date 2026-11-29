@@ -3,20 +3,37 @@
     box-sizing: border-box;
     display: grid;
     grid-template-columns: minmax(0, 1.05fr) minmax(22rem, 0.78fr);
-    align-items: center;
+    align-items: start;
     gap: clamp(2rem, 8vw, 7rem);
     min-height: 100vh;
-    padding: clamp(1.5rem, 5vw, 5rem);
+    padding: clamp(5.5rem, 8vw, 7rem) clamp(1.5rem, 5vw, 5rem) clamp(2rem, 5vw, 5rem);
     background:
         radial-gradient(circle at 8% 8%, rgb(143 219 207 / 40%), transparent 30%),
         linear-gradient(135deg, #edf8f5 0%, #f7faf9 55%, #eef5f3 100%);
 }
 
-.login-language-switcher {
+.login-topbar {
     position: absolute;
     inset-block-start: 1rem;
-    inset-inline-end: 1rem;
+    inset-inline: clamp(1rem, 5vw, 5rem);
     z-index: 2;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+}
+
+.login-back-link {
+    color: #285753;
+    font-weight: 720;
+    text-decoration: none;
+}
+
+.login-back-link:hover,
+.login-back-link:focus-visible {
+    color: #08736d;
+    text-decoration: underline;
+    text-underline-offset: 0.25rem;
 }
 
 .language-selector {
@@ -24,7 +41,7 @@
 }
 
 .login-introduction {
-    max-width: 44rem;
+    max-width: 48rem;
 }
 
 .login-introduction h1 {
@@ -60,6 +77,63 @@
     margin: 0.45rem 0 0;
     color: #536966;
     line-height: 1.55;
+}
+
+.login-role-section {
+    margin-top: 2.1rem;
+}
+
+.login-role-section > h2,
+.login-role-section > p {
+    margin: 0;
+}
+
+.login-role-section > p {
+    margin-top: 0.45rem;
+    color: #536d69;
+    line-height: 1.55;
+}
+
+.login-role-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.7rem;
+    margin-top: 1rem;
+}
+
+.login-role-card {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.65rem;
+    min-width: 0;
+    padding: 0.85rem;
+    border: 1px solid rgb(8 115 109 / 14%);
+    border-radius: 0.8rem;
+    background: rgb(255 255 255 / 72%);
+}
+
+.login-role-card > vaadin-icon {
+    flex: 0 0 auto;
+    width: 1.35rem;
+    height: 1.35rem;
+    margin-top: 0.1rem;
+    color: #08736d;
+}
+
+.login-role-card h3,
+.login-role-card p {
+    margin: 0;
+}
+
+.login-role-card h3 {
+    font-size: 0.93rem;
+}
+
+.login-role-card p {
+    margin-top: 0.3rem;
+    color: #5d7470;
+    font-size: 0.82rem;
+    line-height: 1.4;
 }
 
 .login-card {
@@ -104,6 +178,33 @@
     font-weight: 750;
 }
 
+.demo-account-group {
+    overflow: hidden;
+    margin-top: 0.55rem;
+    border: 1px solid #dce9e7;
+    border-radius: 0.7rem;
+    background: #fbfdfc;
+}
+
+.demo-account-group::part(summary) {
+    min-height: 2.7rem;
+    box-sizing: border-box;
+    padding: 0.65rem 0.75rem;
+    color: #244f4b;
+    font-weight: 740;
+}
+
+.demo-account-group-content {
+    padding: 0 0.45rem 0.45rem;
+}
+
+.demo-account-group-description {
+    margin: 0 0.25rem 0.45rem;
+    color: #617672;
+    font-size: 0.82rem;
+    line-height: 1.45;
+}
+
 .demo-account-row {
     display: flex;
     align-items: center;
@@ -136,6 +237,10 @@
         gap: 1.5rem;
     }
 
+    .login-role-grid {
+        grid-template-columns: 1fr;
+    }
+
     .login-introduction h1 {
         margin-top: 1.8rem;
     }
@@ -152,7 +257,11 @@
 
 @media (max-width: 480px) {
     .login-page {
-        padding: 1rem;
+        padding: 5rem 1rem 1rem;
+    }
+
+    .login-topbar {
+        inset-inline: 1rem;
     }
 
     .login-introduction > p {

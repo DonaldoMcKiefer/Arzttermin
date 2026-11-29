@@ -3,6 +3,7 @@ package com.kiefer.arzttermin.service.dto;
 import com.kiefer.arzttermin.domain.AppointmentType;
 import com.kiefer.arzttermin.domain.AvailabilityWindow;
 import com.kiefer.arzttermin.domain.BillingType;
+import com.kiefer.arzttermin.domain.DateRangeAvailability;
 import com.kiefer.arzttermin.domain.ServiceTier;
 import com.kiefer.arzttermin.domain.Specialty;
 import com.kiefer.arzttermin.domain.SupportedLanguage;
@@ -18,6 +19,7 @@ public record SearchRequestCommand(
         String postalCode,
         int radiusKm,
         List<AvailabilityWindow> availabilityWindows,
+        DateRangeAvailability dateRangeAvailability,
         boolean shortNotice,
         boolean newPatient,
         SupportedLanguage treatmentLanguage,
@@ -25,6 +27,42 @@ public record SearchRequestCommand(
         ServiceTier serviceTier,
         LocalDate neededBy
 ) {
+    public SearchRequestCommand(
+            Specialty specialty,
+            AppointmentType appointmentType,
+            String city,
+            String postalCode,
+            int radiusKm,
+            List<AvailabilityWindow> availabilityWindows,
+            boolean shortNotice,
+            boolean newPatient,
+            SupportedLanguage treatmentLanguage,
+            BillingType billingType,
+            ServiceTier serviceTier,
+            LocalDate neededBy) {
+        this(specialty, appointmentType, city, postalCode, radiusKm,
+                availabilityWindows, null, shortNotice, newPatient, treatmentLanguage,
+                billingType, serviceTier, neededBy);
+    }
+
+    public SearchRequestCommand(
+            Specialty specialty,
+            AppointmentType appointmentType,
+            String city,
+            String postalCode,
+            int radiusKm,
+            DateRangeAvailability dateRangeAvailability,
+            boolean shortNotice,
+            boolean newPatient,
+            SupportedLanguage treatmentLanguage,
+            BillingType billingType,
+            ServiceTier serviceTier,
+            LocalDate neededBy) {
+        this(specialty, appointmentType, city, postalCode, radiusKm,
+                List.of(), dateRangeAvailability, shortNotice, newPatient, treatmentLanguage,
+                billingType, serviceTier, neededBy);
+    }
+
     public SearchRequestCommand {
         Objects.requireNonNull(specialty, "specialty");
         Objects.requireNonNull(appointmentType, "appointmentType");
@@ -39,8 +77,14 @@ public record SearchRequestCommand(
             throw new IllegalArgumentException("Der Suchradius muss zwischen 1 und 100 km liegen.");
         }
         availabilityWindows = availabilityWindows == null ? List.of() : List.copyOf(availabilityWindows);
-        if (availabilityWindows.isEmpty()) {
-            throw new IllegalArgumentException("Mindestens ein Zeitfenster ist erforderlich.");
+        if (dateRangeAvailability == null && availabilityWindows.isEmpty()) {
+            throw new IllegalArgumentException("Mindestens ein Zeitfenster oder Zeitraum ist erforderlich.");
+        }
+        if (dateRangeAvailability != null && !availabilityWindows.isEmpty()) {
+            throw new IllegalArgumentException("Einzeltage und Zeitraum können nicht gleichzeitig verwendet werden.");
+        }
+        if (availabilityWindows.size() > 3) {
+            throw new IllegalArgumentException("Es sind höchstens drei einzelne Zeitfenster möglich.");
         }
         if (serviceTier == ServiceTier.AUTOMATIC_5) {
             neededBy = null;

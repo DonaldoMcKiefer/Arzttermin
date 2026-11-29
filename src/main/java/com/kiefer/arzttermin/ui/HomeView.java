@@ -15,7 +15,7 @@ import jakarta.annotation.security.PermitAll;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 
-@Route(value = "", layout = MainLayout.class)
+@Route(value = "overview", layout = MainLayout.class)
 @PermitAll
 public class HomeView extends Composite<Div> implements HasDynamicTitle {
 

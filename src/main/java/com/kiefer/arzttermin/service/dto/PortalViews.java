@@ -15,7 +15,8 @@ public final class PortalViews {
 
     public record PatientRequestView(
             UUID id, Specialty specialty, AppointmentType appointmentType, String city, String postalCode,
-            int radiusKm, List<AvailabilityWindow> windows, boolean shortNotice, boolean newPatient,
+            int radiusKm, List<AvailabilityWindow> windows, AvailabilityMode availabilityMode,
+            DateRangeAvailability dateRangeAvailability, boolean shortNotice, boolean newPatient,
             SupportedLanguage treatmentLanguage, BillingType billingType, ServiceTier serviceTier, LocalDate neededBy,
             SearchRequestStatus status, LocalDateTime createdAt) {
     }
@@ -48,6 +49,11 @@ public final class PortalViews {
             UUID id, String name, Set<SupportedLanguage> treatmentLanguages) {
     }
 
+    /** Aggregate only: intentionally exposes no request or patient identifiers. */
+    public record PracticeDemandView(
+            int availableSlotCount, long matchingPatientCount) {
+    }
+
     public record PracticeSlotView(
             UUID id, Specialty specialty, AppointmentType appointmentType, LocalDateTime startsAt,
             int durationMinutes, Set<BillingType> acceptedBillingTypes, boolean acceptsNewPatients,
@@ -65,16 +71,23 @@ public final class PortalViews {
     public record PracticeMatchView(
             UUID requestId, String patientDisplayName, LocalDateTime createdAt,
             Specialty specialty, AppointmentType appointmentType, String location,
-            double distanceKm, List<AvailabilityWindow> windows, boolean shortNotice,
+            double distanceKm, List<AvailabilityWindow> windows, AvailabilityMode availabilityMode,
+            DateRangeAvailability dateRangeAvailability, boolean shortNotice,
             boolean newPatient, SupportedLanguage treatmentLanguage, BillingType billingType) {
     }
 
     public record StaffRequestView(
             UUID requestId, String patientDisplayName, Specialty specialty, AppointmentType appointmentType,
-            String location, int radiusKm, SupportedLanguage treatmentLanguage,
+            String location, int radiusKm, List<AvailabilityWindow> windows, AvailabilityMode availabilityMode,
+            DateRangeAvailability dateRangeAvailability, SupportedLanguage treatmentLanguage,
             BillingType billingType, LocalDate neededBy,
             PersonalSearchStatus personalSearchStatus, SearchRequestStatus requestStatus,
             LocalDateTime createdAt, List<ContactView> contacts) {
+    }
+
+    public record StaffDemandView(
+            Specialty specialty, AppointmentType appointmentType, String postalCode, String location,
+            long patientCount, long shortNoticePatientCount, LocalDateTime oldestRequestAt) {
     }
 
     public record ContactView(

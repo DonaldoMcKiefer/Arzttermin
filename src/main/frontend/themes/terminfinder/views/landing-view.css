@@ -463,8 +463,14 @@
         gap: 0.6rem;
     }
 
-    .landing-brand-link .brand-name {
-        display: none;
+    .landing-brand-link .brand-lockup {
+        width: 2rem;
+    }
+
+    .landing-brand-link .brand-logo-image {
+        flex-basis: 10rem;
+        width: 10rem;
+        max-width: none;
     }
 
     .landing-header-actions .language-selector {

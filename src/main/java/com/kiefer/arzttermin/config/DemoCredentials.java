@@ -4,6 +4,7 @@ package com.kiefer.arzttermin.config;
 public final class DemoCredentials {
 
     public static final String PASSWORD = "ronnykraemer";
+    public static final String DISPLAY_PASSWORD = "demo";
 
     private DemoCredentials() {
     }

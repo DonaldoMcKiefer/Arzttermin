@@ -7,12 +7,14 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SecurityConfigTest {
 
     @Test
-    void everyDemoAccountUsesTheFixedDemoPassword() {
+    void everyDemoAccountUsesTheFixedRealPasswordButNotTheDisplayedHint() {
         SecurityConfig config = new SecurityConfig();
         PasswordEncoder encoder = config.passwordEncoder();
         UserDetailsService users = config.userDetailsService(encoder);
@@ -21,9 +23,14 @@ class SecurityConfigTest {
         UserDetails practice = users.loadUserByUsername("praxis.haut");
         UserDetails staff = users.loadUserByUsername("portal.mia");
 
+        assertEquals("ronnykraemer", DemoCredentials.PASSWORD);
+        assertEquals("demo", DemoCredentials.DISPLAY_PASSWORD);
         assertTrue(encoder.matches(DemoCredentials.PASSWORD, patient.getPassword()));
         assertTrue(encoder.matches(DemoCredentials.PASSWORD, practice.getPassword()));
         assertTrue(encoder.matches(DemoCredentials.PASSWORD, staff.getPassword()));
+        assertFalse(encoder.matches(DemoCredentials.DISPLAY_PASSWORD, patient.getPassword()));
+        assertFalse(encoder.matches(DemoCredentials.DISPLAY_PASSWORD, practice.getPassword()));
+        assertFalse(encoder.matches(DemoCredentials.DISPLAY_PASSWORD, staff.getPassword()));
     }
 
     @Test

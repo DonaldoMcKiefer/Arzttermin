@@ -120,7 +120,7 @@ public class LoginView extends Composite<Div> implements BeforeEnterObserver, Ha
         Div wrapper = new Div();
         wrapper.addClassName("demo-accounts");
         Paragraph password = new Paragraph(I18n.t("demo.password") + " ");
-        password.add(new com.vaadin.flow.component.html.Span(DemoCredentials.PASSWORD));
+        password.add(new com.vaadin.flow.component.html.Span(DemoCredentials.DISPLAY_PASSWORD));
         password.addClassName("demo-password");
         wrapper.add(password);
 

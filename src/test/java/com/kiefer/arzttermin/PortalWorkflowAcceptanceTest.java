@@ -24,6 +24,7 @@ import com.kiefer.arzttermin.domain.ServiceTier;
 import com.kiefer.arzttermin.domain.SlotStatus;
 import com.kiefer.arzttermin.domain.Specialty;
 import com.kiefer.arzttermin.domain.SupportedLanguage;
+import com.kiefer.arzttermin.domain.UserSessionAudit;
 import com.kiefer.arzttermin.repository.AppointmentOfferRepository;
 import com.kiefer.arzttermin.repository.AppointmentSlotRepository;
 import com.kiefer.arzttermin.repository.BookingRepository;
@@ -31,9 +32,11 @@ import com.kiefer.arzttermin.repository.PatientProfileRepository;
 import com.kiefer.arzttermin.repository.PortalFeeRepository;
 import com.kiefer.arzttermin.repository.PracticeRepository;
 import com.kiefer.arzttermin.repository.SearchRequestRepository;
+import com.kiefer.arzttermin.repository.UserSessionAuditRepository;
 import com.kiefer.arzttermin.service.OfferExpiryService;
 import com.kiefer.arzttermin.service.PortalWorkflowService;
 import com.kiefer.arzttermin.service.PortalException;
+import com.kiefer.arzttermin.service.SessionAuditService;
 import com.kiefer.arzttermin.service.dto.PracticeAppointmentCommand;
 import com.kiefer.arzttermin.service.dto.PortalViews;
 import com.kiefer.arzttermin.service.dto.ReleaseAppointmentCommand;
@@ -128,6 +131,12 @@ class PortalWorkflowAcceptanceTest {
     private JdbcTemplate jdbc;
 
     @Autowired
+    private SessionAuditService sessionAuditService;
+
+    @Autowired
+    private UserSessionAuditRepository sessionAudits;
+
+    @Autowired
     private Clock clock;
 
     @BeforeEach
@@ -135,6 +144,7 @@ class PortalWorkflowAcceptanceTest {
         SecurityContextHolder.clearContext();
         jdbc.execute("""
                 TRUNCATE TABLE
+                    user_session_audit,
                     practice_contact,
                     practice_treatment_language,
                     portal_fee,
@@ -156,6 +166,40 @@ class PortalWorkflowAcceptanceTest {
     @AfterEach
     void clearSecurityContext() {
         SecurityContextHolder.clearContext();
+    }
+
+    @Test
+    void sessionAuditPersistsTheFullLifecycleWithoutARealSessionIdentifier() {
+        UUID auditId = UUID.randomUUID();
+        Instant startedAt = Instant.parse("2026-11-30T10:00:00Z");
+        Instant authenticatedAt = startedAt.plusSeconds(5);
+        Instant lastSeenAt = startedAt.plusSeconds(65);
+        Instant endedAt = startedAt.plusSeconds(120);
+
+        sessionAuditService.openIfAbsent(auditId, startedAt);
+        sessionAuditService.openIfAbsent(auditId, startedAt);
+        sessionAuditService.authenticate(auditId, ANNA, authenticatedAt);
+        sessionAuditService.touch(auditId, lastSeenAt);
+        sessionAuditService.touch(auditId, authenticatedAt);
+        sessionAuditService.close(auditId, endedAt);
+        sessionAuditService.close(auditId, endedAt.plusSeconds(10));
+
+        UserSessionAudit audit = sessionAudits.findById(auditId).orElseThrow();
+        assertThat(audit.getUsername()).isEqualTo(ANNA);
+        assertThat(audit.getStartedAt()).isEqualTo(startedAt);
+        assertThat(audit.getAuthenticatedAt()).isEqualTo(authenticatedAt);
+        assertThat(audit.getLastSeenAt()).isEqualTo(lastSeenAt);
+        assertThat(audit.getEndedAt()).isEqualTo(endedAt);
+        assertThat(sessionAudits.count()).isOne();
+
+        List<String> auditColumns = jdbc.queryForList("""
+                SELECT column_name
+                  FROM information_schema.columns
+                 WHERE table_schema = 'public'
+                   AND table_name = 'user_session_audit'
+                """, String.class);
+        assertThat(auditColumns)
+                .doesNotContain("session_id", "session_id_hash", "ip_address", "user_agent");
     }
 
     @Test

@@ -13,7 +13,7 @@ public class BrandLogo extends Div {
         addClassName("brand-lockup");
 
         Image logo = new Image(DownloadHandler.forClassResource(
-                BrandLogo.class, "/logo.png", "arzttermin-help-logo.png"), NAME);
+                BrandLogo.class, "/logo2.png", "arzttermin-help-logo.png"), NAME);
         logo.addClassName("brand-logo-image");
         add(logo);
     }

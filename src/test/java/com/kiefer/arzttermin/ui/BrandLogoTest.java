@@ -22,7 +22,7 @@ class BrandLogoTest {
             Image image = (Image) logoParts.getFirst();
             assertThat(image.getAlt()).contains(BrandLogo.NAME);
             assertThat(image.getElement().getClassList()).contains("brand-logo-image");
-            assertThat(BrandLogo.class.getResource("/logo.png")).isNotNull();
+            assertThat(BrandLogo.class.getResource("/logo2.png")).isNotNull();
         } finally {
             UI.setCurrent(null);
         }

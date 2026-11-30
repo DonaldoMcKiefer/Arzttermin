@@ -4,7 +4,6 @@ import com.kiefer.arzttermin.domain.SupportedLanguage;
 import com.vaadin.flow.i18n.I18NProvider;
 import org.springframework.stereotype.Component;
 
-import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 
@@ -13,7 +12,7 @@ public class TerminfinderI18NProvider implements I18NProvider {
 
     @Override
     public List<Locale> getProvidedLocales() {
-        return Arrays.stream(SupportedLanguage.values())
+        return I18n.interfaceLanguages().stream()
                 .map(SupportedLanguage::toLocale)
                 .toList();
     }

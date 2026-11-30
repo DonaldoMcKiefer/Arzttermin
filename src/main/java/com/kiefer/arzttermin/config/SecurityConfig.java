@@ -2,7 +2,6 @@ package com.kiefer.arzttermin.config;
 
 import com.kiefer.arzttermin.ui.LoginView;
 import com.vaadin.flow.spring.security.VaadinSecurityConfigurer;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
@@ -34,10 +33,8 @@ public class SecurityConfig {
     }
 
     @Bean
-    UserDetailsService userDetailsService(
-            PasswordEncoder passwordEncoder,
-            @Value("${DEMO_PASSWORD:demo}") String configuredPassword) {
-        String password = passwordEncoder.encode(configuredPassword);
+    UserDetailsService userDetailsService(PasswordEncoder passwordEncoder) {
+        String password = passwordEncoder.encode(DemoCredentials.PASSWORD);
         return new InMemoryUserDetailsManager(
                 User.withUsername("patient.anna").password(password).roles("PATIENT").build(),
                 User.withUsername("patient.ben").password(password).roles("PATIENT").build(),

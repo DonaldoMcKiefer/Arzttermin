@@ -20,6 +20,12 @@ public final class I18n {
             "i18n.patient",
             "i18n.practice",
             "i18n.staff");
+    private static final List<SupportedLanguage> INTERFACE_LANGUAGES = List.of(
+            SupportedLanguage.GERMAN,
+            SupportedLanguage.ENGLISH,
+            SupportedLanguage.TURKISH,
+            SupportedLanguage.UKRAINIAN,
+            SupportedLanguage.RUSSIAN);
 
     private I18n() {
     }
@@ -50,16 +56,22 @@ public final class I18n {
 
     public static Locale currentLocale() {
         UI ui = UI.getCurrent();
-        return ui == null ? SupportedLanguage.GERMAN.toLocale() : ui.getLocale();
+        return ui == null
+                ? SupportedLanguage.GERMAN.toLocale()
+                : sessionLanguage(ui).toLocale();
     }
 
     public static SupportedLanguage currentLanguage() {
         return SupportedLanguage.fromLocale(currentLocale());
     }
 
+    public static List<SupportedLanguage> interfaceLanguages() {
+        return INTERFACE_LANGUAGES;
+    }
+
     public static void changeLanguage(SupportedLanguage language) {
         UI ui = UI.getCurrent();
-        if (ui == null || language == null) {
+        if (ui == null || !INTERFACE_LANGUAGES.contains(language)) {
             return;
         }
         VaadinSession session = ui.getSession();
@@ -70,15 +82,22 @@ public final class I18n {
     }
 
     public static SupportedLanguage sessionLanguage(UI ui) {
-        Object stored = ui.getSession().getAttribute(SESSION_LANGUAGE_ATTRIBUTE);
+        VaadinSession session = ui.getSession();
+        if (session == null) {
+            return SupportedLanguage.fromLocale(ui.getLocale());
+        }
+        Object stored = session.getAttribute(SESSION_LANGUAGE_ATTRIBUTE);
         if (stored instanceof String name) {
             try {
-                return SupportedLanguage.valueOf(name);
+                SupportedLanguage language = SupportedLanguage.valueOf(name);
+                if (INTERFACE_LANGUAGES.contains(language)) {
+                    return language;
+                }
             } catch (IllegalArgumentException ignored) {
-                // Fall back to the browser/UI locale below.
+                // Fall back to the product default below.
             }
         }
-        return SupportedLanguage.fromLocale(ui.getLocale());
+        return SupportedLanguage.GERMAN;
     }
 
     public static void applyToUi(UI ui, SupportedLanguage language) {

@@ -29,6 +29,13 @@ class TranslationBundleTest {
             "login.role.practice.copy",
             "login.role.staff.copy",
             "login.back");
+    private static final List<String> BRANDED_TITLE_KEYS = List.of(
+            "landing.title",
+            "login.title",
+            "home.title",
+            "patient.page.title",
+            "practice.page.title",
+            "staff.page.title");
 
     @Test
     void everyTranslationBundleHasTheSameCompleteKeySet() throws IOException {
@@ -50,7 +57,7 @@ class TranslationBundleTest {
     }
 
     @Test
-    void providerTranslatesAllSupportedLocalesAndArabicIsRtl() {
+    void translationsStayCompleteWhileInterfaceProviderExcludesArabic() {
         for (SupportedLanguage language : SupportedLanguage.values()) {
             assertThat(I18n.translate("login.welcome", language.toLocale()))
                     .isNotBlank()
@@ -61,11 +68,21 @@ class TranslationBundleTest {
                         .isNotBlank()
                         .isNotEqualTo(key);
             }
+            for (String key : BRANDED_TITLE_KEYS) {
+                assertThat(I18n.translate(key, language.toLocale()))
+                        .as("Brand in %s for %s", key, language)
+                        .contains("arzttermin.help");
+            }
             assertThat(SupportedLanguage.fromLocale(language.toLocale())).isEqualTo(language);
         }
 
         assertThat(SupportedLanguage.ARABIC.isRtl()).isTrue();
         assertThat(SupportedLanguage.fromLocale(Locale.FRENCH)).isEqualTo(SupportedLanguage.GERMAN);
+        assertThat(new TerminfinderI18NProvider().getProvidedLocales())
+                .containsExactlyElementsOf(I18n.interfaceLanguages().stream()
+                        .map(SupportedLanguage::toLocale)
+                        .toList())
+                .doesNotContain(SupportedLanguage.ARABIC.toLocale());
     }
 
     private Properties load(String bundle, String suffix) throws IOException {

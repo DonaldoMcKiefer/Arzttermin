@@ -1,5 +1,6 @@
 package com.kiefer.arzttermin.ui;
 
+import com.kiefer.arzttermin.config.DemoCredentials;
 import com.kiefer.arzttermin.ui.i18n.I18n;
 import com.kiefer.arzttermin.ui.i18n.LanguageSelector;
 import com.vaadin.flow.component.Composite;
@@ -42,7 +43,7 @@ public class LoginView extends Composite<Div> implements BeforeEnterObserver, Ha
 
         Div introduction = new Div();
         introduction.addClassName("login-introduction");
-        introduction.add(createBrand(),
+        introduction.add(new BrandLogo(),
                 new H1(I18n.t("login.hero.title")),
                 new Paragraph(I18n.t("login.hero.copy")),
                 createDemoNotice(),
@@ -79,17 +80,6 @@ public class LoginView extends Composite<Div> implements BeforeEnterObserver, Ha
         loginForm.setAction("login");
         loginForm.setForgotPasswordButtonVisible(false);
         loginForm.addClassName("login-form");
-    }
-
-    private Div createBrand() {
-        Div brand = new Div();
-        brand.addClassName("brand-lockup");
-        Div mark = new Div("+");
-        mark.addClassName("brand-mark");
-        Div text = new Div("Terminfinder");
-        text.addClassName("brand-name");
-        brand.add(mark, text);
-        return brand;
     }
 
     private Div createDemoNotice() {
@@ -130,7 +120,7 @@ public class LoginView extends Composite<Div> implements BeforeEnterObserver, Ha
         Div wrapper = new Div();
         wrapper.addClassName("demo-accounts");
         Paragraph password = new Paragraph(I18n.t("demo.password") + " ");
-        password.add(new com.vaadin.flow.component.html.Span("demo"));
+        password.add(new com.vaadin.flow.component.html.Span(DemoCredentials.PASSWORD));
         password.addClassName("demo-password");
         wrapper.add(password);
 

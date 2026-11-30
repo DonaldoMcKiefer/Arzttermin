@@ -41,7 +41,7 @@ public class MainLayout extends AppLayout {
         DrawerToggle toggle = new DrawerToggle();
         toggle.setAriaLabel(I18n.t("nav.open"));
 
-        Div mobileBrand = createBrand();
+        BrandLogo mobileBrand = new BrandLogo();
         mobileBrand.addClassName("mobile-brand");
 
         Div spacer = new Div();
@@ -69,7 +69,7 @@ public class MainLayout extends AppLayout {
         Div drawer = new Div();
         drawer.addClassName("app-drawer");
 
-        Div brand = createBrand();
+        BrandLogo brand = new BrandLogo();
         brand.addClassName("drawer-brand");
 
         Div demo = new Div(I18n.t("demo.label"));
@@ -104,17 +104,6 @@ public class MainLayout extends AppLayout {
         icon.setSize("1.15rem");
         link.addComponentAsFirst(icon);
         return link;
-    }
-
-    private Div createBrand() {
-        Div brand = new Div();
-        brand.addClassName("brand-lockup");
-        Div mark = new Div("+");
-        mark.addClassName("brand-mark");
-        Div text = new Div("Terminfinder");
-        text.addClassName("brand-name");
-        brand.add(mark, text);
-        return brand;
     }
 
     private Authentication currentAuthentication() {

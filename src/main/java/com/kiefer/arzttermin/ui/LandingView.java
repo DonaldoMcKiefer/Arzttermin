@@ -44,9 +44,9 @@ public class LandingView extends Composite<Div> implements BeforeEnterObserver, 
         Div content = new Div();
         content.addClassName("landing-header-content");
 
-        Anchor brand = new Anchor("", createBrand());
+        Anchor brand = new Anchor("", new BrandLogo());
         brand.addClassName("landing-brand-link");
-        brand.setAriaLabel("Terminfinder");
+        brand.setAriaLabel(BrandLogo.NAME);
 
         Nav navigation = new Nav();
         navigation.addClassName("landing-navigation");
@@ -187,7 +187,7 @@ public class LandingView extends Composite<Div> implements BeforeEnterObserver, 
         footer.addClassName("landing-footer");
         Div content = new Div();
         content.addClassName("landing-footer-content");
-        content.add(createBrand(), new Paragraph(I18n.t("landing.footer.copy")),
+        content.add(new BrandLogo(), new Paragraph(I18n.t("landing.footer.copy")),
                 link("login", I18n.t("landing.footer.login")));
         footer.add(content);
         return footer;
@@ -240,17 +240,6 @@ public class LandingView extends Composite<Div> implements BeforeEnterObserver, 
         icon.getElement().setAttribute("aria-hidden", "true");
         benefit.add(icon, new Span(copy));
         return benefit;
-    }
-
-    private Div createBrand() {
-        Div brand = new Div();
-        brand.addClassName("brand-lockup");
-        Div mark = new Div("+");
-        mark.addClassName("brand-mark");
-        Div text = new Div("Terminfinder");
-        text.addClassName("brand-name");
-        brand.add(mark, text);
-        return brand;
     }
 
     private Anchor link(String href, String text) {

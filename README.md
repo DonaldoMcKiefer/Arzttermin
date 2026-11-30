@@ -1,4 +1,4 @@
-# Terminfinder – lokales MVP
+# arzttermin.help – lokales MVP
 
 Vaadin-Portal zur Vermittlung kurzfristig frei gewordener Arzttermine. Das MVP bildet den kompletten Weg von der einmaligen Patientensuche über die Auswahl durch eine Praxis bis zur verbindlichen Buchung und Portalgebühr ab.
 
@@ -20,7 +20,7 @@ Danach ist die Anwendung unter [http://localhost:8080](http://localhost:8080) er
 
 ## Demo-Zugänge
 
-Das Passwort lautet für alle Konten `demo`.
+Das Passwort lautet für alle Konten `ronnykraemer`.
 
 | Rolle | Benutzername | Demo-Fall |
 | --- | --- | --- |

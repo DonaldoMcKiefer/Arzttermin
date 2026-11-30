@@ -7,28 +7,30 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SecurityConfigTest {
 
     @Test
-    void configuredPasswordReplacesDemoFallback() {
+    void everyDemoAccountUsesTheFixedDemoPassword() {
         SecurityConfig config = new SecurityConfig();
         PasswordEncoder encoder = config.passwordEncoder();
-        UserDetailsService users = config.userDetailsService(encoder, "configured-test-password");
+        UserDetailsService users = config.userDetailsService(encoder);
 
         UserDetails patient = users.loadUserByUsername("patient.anna");
+        UserDetails practice = users.loadUserByUsername("praxis.haut");
+        UserDetails staff = users.loadUserByUsername("portal.mia");
 
-        assertTrue(encoder.matches("configured-test-password", patient.getPassword()));
-        assertFalse(encoder.matches("demo", patient.getPassword()));
+        assertTrue(encoder.matches(DemoCredentials.PASSWORD, patient.getPassword()));
+        assertTrue(encoder.matches(DemoCredentials.PASSWORD, practice.getPassword()));
+        assertTrue(encoder.matches(DemoCredentials.PASSWORD, staff.getPassword()));
     }
 
     @Test
     void additionalDemoPracticesCanSignInWithThePracticeRole() {
         SecurityConfig config = new SecurityConfig();
         PasswordEncoder encoder = config.passwordEncoder();
-        UserDetailsService users = config.userDetailsService(encoder, "configured-test-password");
+        UserDetailsService users = config.userDetailsService(encoder);
 
         List.of(
                 "praxis.hausarzt.kreuzberg",

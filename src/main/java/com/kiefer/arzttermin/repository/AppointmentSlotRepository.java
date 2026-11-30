@@ -9,6 +9,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -27,4 +28,34 @@ public interface AppointmentSlotRepository extends JpaRepository<AppointmentSlot
 
     @EntityGraph(attributePaths = {"practice", "practice.treatmentLanguages", "acceptedBillingTypes"})
     List<AppointmentSlot> findByStatusOrderByStartAtAsc(SlotStatus status);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    List<AppointmentSlot> findByRecurringQuota_Id(UUID recurringQuotaId);
+
+    @Query("""
+            select slot
+            from AppointmentSlot slot
+            where slot.practice.username = :username
+              and slot.startAt >= :fromInclusive
+              and slot.startAt < :toExclusive
+            order by slot.startAt
+            """)
+    List<AppointmentSlot> findByPracticeUsernameAndStartAtRange(
+            @Param("username") String username,
+            @Param("fromInclusive") LocalDateTime fromInclusive,
+            @Param("toExclusive") LocalDateTime toExclusive);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select slot
+            from AppointmentSlot slot
+            where slot.practice.username = :username
+              and slot.startAt >= :fromInclusive
+              and slot.startAt < :toExclusive
+            order by slot.startAt
+            """)
+    List<AppointmentSlot> findByPracticeUsernameAndStartAtRangeForUpdate(
+            @Param("username") String username,
+            @Param("fromInclusive") LocalDateTime fromInclusive,
+            @Param("toExclusive") LocalDateTime toExclusive);
 }

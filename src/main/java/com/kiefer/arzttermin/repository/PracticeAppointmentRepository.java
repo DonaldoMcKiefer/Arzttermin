@@ -8,6 +8,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -20,4 +21,17 @@ public interface PracticeAppointmentRepository extends JpaRepository<PracticeApp
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select appointment from PracticeAppointment appointment where appointment.id = :id")
     Optional<PracticeAppointment> findByIdForUpdate(@Param("id") UUID id);
+
+    @Query("""
+            select appointment
+            from PracticeAppointment appointment
+            where appointment.practice.username = :username
+              and appointment.startsAt >= :fromInclusive
+              and appointment.startsAt < :toExclusive
+            order by appointment.startsAt
+            """)
+    List<PracticeAppointment> findByPracticeUsernameAndStartsAtRange(
+            @Param("username") String username,
+            @Param("fromInclusive") LocalDateTime fromInclusive,
+            @Param("toExclusive") LocalDateTime toExclusive);
 }

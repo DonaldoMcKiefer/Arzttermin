@@ -18,6 +18,7 @@ import com.kiefer.arzttermin.domain.PatientProfile;
 import com.kiefer.arzttermin.domain.PortalFee;
 import com.kiefer.arzttermin.domain.Practice;
 import com.kiefer.arzttermin.domain.PracticeAppointmentStatus;
+import com.kiefer.arzttermin.domain.RecurringSlotQuotaStatus;
 import com.kiefer.arzttermin.domain.SearchRequest;
 import com.kiefer.arzttermin.domain.SearchRequestStatus;
 import com.kiefer.arzttermin.domain.ServiceTier;
@@ -37,8 +38,17 @@ import com.kiefer.arzttermin.service.OfferExpiryService;
 import com.kiefer.arzttermin.service.PortalWorkflowService;
 import com.kiefer.arzttermin.service.PortalException;
 import com.kiefer.arzttermin.service.SessionAuditService;
+import com.kiefer.arzttermin.service.dto.DeactivateRecurringSlotQuotaResult;
 import com.kiefer.arzttermin.service.dto.PracticeAppointmentCommand;
 import com.kiefer.arzttermin.service.dto.PortalViews;
+import com.kiefer.arzttermin.service.dto.RecurringSlotConflictDecision;
+import com.kiefer.arzttermin.service.dto.RecurringSlotConflictItemView;
+import com.kiefer.arzttermin.service.dto.RecurringSlotConflictKind;
+import com.kiefer.arzttermin.service.dto.RecurringSlotConflictResolution;
+import com.kiefer.arzttermin.service.dto.RecurringSlotConflictView;
+import com.kiefer.arzttermin.service.dto.RecurringSlotQuotaCommand;
+import com.kiefer.arzttermin.service.dto.RecurringSlotQuotaPreview;
+import com.kiefer.arzttermin.service.dto.RecurringSlotQuotaReceipt;
 import com.kiefer.arzttermin.service.dto.ReleaseAppointmentCommand;
 import com.kiefer.arzttermin.service.dto.SearchRequestCommand;
 import com.kiefer.arzttermin.service.dto.SessionAuditView;
@@ -159,6 +169,8 @@ class PortalWorkflowAcceptanceTest {
                     appointment_slot_billing,
                     appointment_slot,
                     practice_appointment,
+                    recurring_slot_quota_billing,
+                    recurring_slot_quota,
                     search_request_weekday,
                     search_request_window,
                     search_request,
@@ -525,6 +537,441 @@ class PortalWorkflowAcceptanceTest {
         assertThatThrownBy(() -> asPatient(ANNA, () -> workflow.createPracticeAppointment(command)))
                 .isInstanceOf(AccessDeniedException.class);
         assertThatThrownBy(() -> asPatient(ANNA, workflow::practiceAppointments))
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    @Transactional
+    void practiceCreatesWeeklyQuotaIdempotentlyAndSeesEveryGeneratedSlot() {
+        savePractice();
+        LocalDate firstDate = nextWeekdayAtLeast(DayOfWeek.WEDNESDAY, 3);
+        UUID idempotencyKey = UUID.randomUUID();
+        RecurringSlotQuotaCommand command = recurringQuotaCommand(
+                idempotencyKey, LocalTime.of(9, 0), 20, 2,
+                firstDate, firstDate.plusWeeks(2));
+
+        RecurringSlotQuotaReceipt created = asPractice(
+                () -> workflow.createRecurringSlotQuota(command));
+        RecurringSlotQuotaReceipt repeated = asPractice(
+                () -> workflow.createRecurringSlotQuota(command));
+
+        assertThat(created.generatedSlots()).isEqualTo(6);
+        assertThat(created.skippedConflicts()).isZero();
+        assertThat(created.alreadyExisted()).isFalse();
+        assertThat(repeated.quotaId()).isEqualTo(created.quotaId());
+        assertThat(repeated.generatedSlots()).isEqualTo(6);
+        assertThat(repeated.skippedConflicts()).isZero();
+        assertThat(repeated.alreadyExisted()).isTrue();
+
+        List<AppointmentSlot> generated = slots.findByRecurringQuota_Id(created.quotaId()).stream()
+                .sorted(Comparator.comparing(AppointmentSlot::getStartAt))
+                .toList();
+        assertThat(generated)
+                .extracting(AppointmentSlot::getStartAt)
+                .containsExactly(
+                        firstDate.atTime(9, 0), firstDate.atTime(9, 20),
+                        firstDate.plusWeeks(1).atTime(9, 0), firstDate.plusWeeks(1).atTime(9, 20),
+                        firstDate.plusWeeks(2).atTime(9, 0), firstDate.plusWeeks(2).atTime(9, 20));
+        assertThat(generated).allSatisfy(slot -> {
+            assertThat(slot.getStatus()).isEqualTo(SlotStatus.AVAILABLE);
+            assertThat(slot.getDurationMinutes()).isEqualTo(20);
+            assertThat(slot.getAcceptedBillingTypes())
+                    .containsExactlyInAnyOrder(BillingType.STATUTORY, BillingType.PRIVATE);
+            assertThat(slot.isAcceptsNewPatients()).isTrue();
+            assertThat(slot.getTreatmentCostInformation()).contains("Versicherungsstatus");
+            assertThat(calendarGateway.findBySlotId(slot.getId()).orElseThrow().status())
+                    .isEqualTo(PracticeCalendarGateway.EntryStatus.PUBLISHED);
+        });
+
+        assertThat(asPractice(workflow::recurringSlotQuotas))
+                .singleElement()
+                .satisfies(quota -> {
+                    assertThat(quota.id()).isEqualTo(created.quotaId());
+                    assertThat(quota.weekday()).isEqualTo(DayOfWeek.WEDNESDAY);
+                    assertThat(quota.firstStartTime()).isEqualTo(LocalTime.of(9, 0));
+                    assertThat(quota.durationMinutes()).isEqualTo(20);
+                    assertThat(quota.slotsPerOccurrence()).isEqualTo(2);
+                    assertThat(quota.validFrom()).isEqualTo(firstDate);
+                    assertThat(quota.validUntil()).isEqualTo(firstDate.plusWeeks(2));
+                    assertThat(quota.generatedSlotCount()).isEqualTo(6);
+                    assertThat(quota.skippedConflictCount()).isZero();
+                    assertThat(quota.status()).isEqualTo(RecurringSlotQuotaStatus.ACTIVE);
+                });
+    }
+
+    @Test
+    @Transactional
+    void quotaSkipsOverlappingFreeAndStockAppointmentsAndEnforcesTenantAndRoleBoundaries() {
+        Practice practice = savePractice();
+        savePractice("praxis.fremd", "Fremde Praxis", "10999");
+        LocalDate occurrence = nextWeekdayAtLeast(DayOfWeek.WEDNESDAY, 3);
+        saveSlot(practice, occurrence.atTime(10, 10), Set.of(BillingType.STATUTORY));
+        asPractice(() -> workflow.createPracticeAppointment(practiceAppointmentCommand(
+                "PAT-KOLLISION", AppointmentType.CONSULTATION,
+                occurrence.atTime(10, 35), 20)));
+        RecurringSlotQuotaCommand command = recurringQuotaCommand(
+                UUID.randomUUID(), LocalTime.of(10, 0), 30, 3,
+                occurrence, occurrence);
+
+        RecurringSlotQuotaReceipt receipt = asPractice(
+                () -> workflow.createRecurringSlotQuota(command));
+
+        assertThat(receipt.generatedSlots()).isOne();
+        assertThat(receipt.skippedConflicts()).isEqualTo(2);
+        assertThat(slots.findByRecurringQuota_Id(receipt.quotaId()))
+                .singleElement()
+                .extracting(AppointmentSlot::getStartAt)
+                .isEqualTo(occurrence.atTime(11, 0));
+        assertThat(runAs("praxis.fremd", "PRACTICE", workflow::recurringSlotQuotas)).isEmpty();
+        assertThatThrownBy(() -> runAs("praxis.fremd", "PRACTICE", () ->
+                workflow.deactivateRecurringSlotQuota(receipt.quotaId())))
+                .isInstanceOf(PortalException.class);
+        assertThat(asPractice(workflow::recurringSlotQuotas))
+                .singleElement()
+                .extracting(PortalViews.RecurringSlotQuotaView::status)
+                .isEqualTo(RecurringSlotQuotaStatus.ACTIVE);
+        assertThatThrownBy(() -> asPatient(ANNA, () ->
+                workflow.createRecurringSlotQuota(command)))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> asPatient(ANNA, workflow::recurringSlotQuotas))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> asPatient(ANNA, () ->
+                workflow.deactivateRecurringSlotQuota(receipt.quotaId())))
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    @Transactional
+    void endingQuotaCancelsOnlyFutureAvailableSlotsAndPreservesOfferedAndBookedSlots() {
+        savePractice();
+        LocalDate occurrence = nextWeekdayAtLeast(DayOfWeek.THURSDAY, 3);
+        RecurringSlotQuotaReceipt receipt = asPractice(() -> workflow.createRecurringSlotQuota(
+                recurringQuotaCommand(UUID.randomUUID(), LocalTime.of(14, 0), 20, 3,
+                        occurrence, occurrence)));
+        List<AppointmentSlot> generated = slots.findByRecurringQuota_Id(receipt.quotaId()).stream()
+                .sorted(Comparator.comparing(AppointmentSlot::getStartAt))
+                .toList();
+        AppointmentSlot available = generated.get(0);
+        AppointmentSlot offered = generated.get(1);
+        AppointmentSlot booked = generated.get(2);
+        offered.markOffered();
+        booked.markOffered();
+        booked.markBooked();
+        slots.saveAllAndFlush(List.of(offered, booked));
+
+        DeactivateRecurringSlotQuotaResult result = asPractice(
+                () -> workflow.deactivateRecurringSlotQuota(receipt.quotaId()));
+
+        assertThat(result.cancelledAvailableSlots()).isOne();
+        assertThat(result.preservedOfferedOrBookedSlots()).isEqualTo(2);
+        assertThat(result.alreadyCancelled()).isFalse();
+        assertThat(slots.findById(available.getId()).orElseThrow().getStatus())
+                .isEqualTo(SlotStatus.CANCELLED);
+        assertThat(slots.findById(offered.getId()).orElseThrow().getStatus())
+                .isEqualTo(SlotStatus.OFFERED);
+        assertThat(slots.findById(booked.getId()).orElseThrow().getStatus())
+                .isEqualTo(SlotStatus.BOOKED);
+        assertThat(calendarGateway.findBySlotId(available.getId()).orElseThrow().status())
+                .isEqualTo(PracticeCalendarGateway.EntryStatus.CANCELLED);
+        assertThat(calendarGateway.findBySlotId(offered.getId()).orElseThrow().status())
+                .isEqualTo(PracticeCalendarGateway.EntryStatus.PUBLISHED);
+        assertThat(calendarGateway.findBySlotId(booked.getId()).orElseThrow().status())
+                .isEqualTo(PracticeCalendarGateway.EntryStatus.PUBLISHED);
+        assertThat(asPractice(workflow::recurringSlotQuotas))
+                .singleElement()
+                .extracting(PortalViews.RecurringSlotQuotaView::status)
+                .isEqualTo(RecurringSlotQuotaStatus.CANCELLED);
+
+        DeactivateRecurringSlotQuotaResult repeated = asPractice(
+                () -> workflow.deactivateRecurringSlotQuota(receipt.quotaId()));
+        assertThat(repeated.alreadyCancelled()).isTrue();
+        assertThat(repeated.cancelledAvailableSlots()).isZero();
+        assertThat(repeated.preservedOfferedOrBookedSlots()).isZero();
+    }
+
+    @Test
+    @Transactional
+    void declinedOfferFromEndedQuotaStaysCancelledAndCannotBecomeAvailableAgain() {
+        savePractice();
+        PatientProfile anna = savePatient(ANNA, "Anna Alt", "10115");
+        LocalDate occurrence = nextWeekdayAtLeast(DayOfWeek.WEDNESDAY, 3);
+        RecurringSlotQuotaReceipt receipt = asPractice(() -> workflow.createRecurringSlotQuota(
+                recurringQuotaCommand(UUID.randomUUID(), LocalTime.of(10, 0), 20, 1,
+                        occurrence, occurrence)));
+        AppointmentSlot quotaSlot = slots.findByRecurringQuota_Id(receipt.quotaId()).getFirst();
+        SearchRequest request = saveRequest(
+                anna,
+                quotaSlot.getStartAt(),
+                BillingType.STATUTORY,
+                ServiceTier.AUTOMATIC_5,
+                null,
+                Instant.now(clock).minusSeconds(120));
+        UUID offerId = asPractice(() -> workflow.offerSlot(quotaSlot.getId(), request.getId()));
+
+        DeactivateRecurringSlotQuotaResult ended = asPractice(
+                () -> workflow.deactivateRecurringSlotQuota(receipt.quotaId()));
+
+        assertThat(ended.cancelledAvailableSlots()).isZero();
+        assertThat(ended.preservedOfferedOrBookedSlots()).isOne();
+        assertThat(slots.findById(quotaSlot.getId()).orElseThrow().getStatus())
+                .isEqualTo(SlotStatus.OFFERED);
+        assertThat(calendarGateway.findBySlotId(quotaSlot.getId()).orElseThrow().status())
+                .isEqualTo(PracticeCalendarGateway.EntryStatus.PUBLISHED);
+
+        asPatient(ANNA, () -> {
+            workflow.declineOffer(offerId);
+            return null;
+        });
+
+        assertThat(offers.findById(offerId).orElseThrow().getStatus())
+                .isEqualTo(OfferStatus.DECLINED);
+        assertThat(slots.findById(quotaSlot.getId()).orElseThrow().getStatus())
+                .isEqualTo(SlotStatus.CANCELLED);
+        assertThat(searchRequests.findById(request.getId()).orElseThrow().getStatus())
+                .isEqualTo(SearchRequestStatus.OPEN);
+        assertThat(calendarGateway.findBySlotId(quotaSlot.getId()).orElseThrow().status())
+                .isEqualTo(PracticeCalendarGateway.EntryStatus.CANCELLED);
+        assertThat(asPatient(ANNA, workflow::patientAvailabilities)).isEmpty();
+    }
+
+    @Test
+    @Transactional
+    void conflictPreviewProtectsConfirmedOfferedBookedAndOtherRecurringAppointments() {
+        Practice practice = savePractice();
+        LocalDate occurrence = nextWeekdayAtLeast(DayOfWeek.TUESDAY, 3);
+        UUID stockAppointmentId = asPractice(() -> workflow.createPracticeAppointment(
+                practiceAppointmentCommand(
+                        "PAT-BESTAETIGT", AppointmentType.SKIN_CANCER_SCREENING,
+                        occurrence.atTime(9, 0), 20)));
+        AppointmentSlot offered = saveSlot(
+                practice, occurrence.atTime(9, 20), Set.of(BillingType.STATUTORY));
+        offered.markOffered();
+        AppointmentSlot booked = saveSlot(
+                practice, occurrence.atTime(9, 40), Set.of(BillingType.STATUTORY));
+        booked.markOffered();
+        booked.markBooked();
+        slots.saveAllAndFlush(List.of(offered, booked));
+        RecurringSlotQuotaReceipt existingQuota = asPractice(() -> workflow.createRecurringSlotQuota(
+                recurringQuotaCommand(
+                        UUID.randomUUID(), LocalTime.of(10, 0), 20, 1,
+                        occurrence, occurrence)));
+        AppointmentSlot existingRecurring = slots.findByRecurringQuota_Id(existingQuota.quotaId()).getFirst();
+        AppointmentSlot freeSingle = saveSlot(
+                practice, occurrence.atTime(10, 20), Set.of(BillingType.STATUTORY));
+        RecurringSlotQuotaCommand command = recurringQuotaCommand(
+                UUID.randomUUID(), LocalTime.of(9, 0), 20, 5,
+                occurrence, occurrence);
+
+        RecurringSlotQuotaPreview preview = asPractice(() -> workflow.previewRecurringSlotQuota(command));
+
+        assertThat(preview.candidateCount()).isEqualTo(5);
+        assertConflict(preview, occurrence.atTime(9, 0),
+                RecurringSlotConflictKind.CONFIRMED_PRACTICE_APPOINTMENT, false, stockAppointmentId);
+        assertConflict(preview, occurrence.atTime(9, 20),
+                RecurringSlotConflictKind.OFFERED_SLOT, false, offered.getId());
+        assertConflict(preview, occurrence.atTime(9, 40),
+                RecurringSlotConflictKind.BOOKED_SLOT, false, booked.getId());
+        assertConflict(preview, occurrence.atTime(10, 0),
+                RecurringSlotConflictKind.RECURRING_SLOT, false, existingRecurring.getId());
+        assertConflict(preview, occurrence.atTime(10, 20),
+                RecurringSlotConflictKind.FREE_SINGLE_SLOT, true, freeSingle.getId());
+
+        List<RecurringSlotConflictDecision> manipulated = preview.conflicts().stream()
+                .map(conflict -> conflict.replacementAllowed()
+                        ? new RecurringSlotConflictDecision(
+                                conflict.recurringStartsAt(),
+                                RecurringSlotConflictResolution.SKIP_RECURRING,
+                                Set.of())
+                        : new RecurringSlotConflictDecision(
+                                conflict.recurringStartsAt(),
+                                RecurringSlotConflictResolution.CANCEL_SINGLE_SLOTS,
+                                Set.of(conflict.existingConflicts().getFirst().id())))
+                .toList();
+        RecurringSlotQuotaReceipt created = asPractice(
+                () -> workflow.createRecurringSlotQuota(command, manipulated));
+
+        assertThat(created.generatedSlots()).isZero();
+        assertThat(created.skippedConflicts()).isEqualTo(5);
+        assertThat(slots.findByRecurringQuota_Id(created.quotaId())).isEmpty();
+        assertThat(slots.findById(offered.getId()).orElseThrow().getStatus()).isEqualTo(SlotStatus.OFFERED);
+        assertThat(slots.findById(booked.getId()).orElseThrow().getStatus()).isEqualTo(SlotStatus.BOOKED);
+        assertThat(slots.findById(existingRecurring.getId()).orElseThrow().getStatus())
+                .isEqualTo(SlotStatus.AVAILABLE);
+        assertThat(slots.findById(freeSingle.getId()).orElseThrow().getStatus()).isEqualTo(SlotStatus.AVAILABLE);
+        assertThat(asPractice(workflow::practiceAppointments))
+                .filteredOn(appointment -> appointment.id().equals(stockAppointmentId))
+                .singleElement()
+                .extracting(PortalViews.PracticeAppointmentView::status)
+                .isEqualTo(PracticeAppointmentStatus.SCHEDULED);
+    }
+
+    @Test
+    @Transactional
+    void editorCanSkipOrExplicitlyCancelAFreeSingleSlot() {
+        Practice practice = savePractice();
+        LocalDate occurrence = nextWeekdayAtLeast(DayOfWeek.WEDNESDAY, 3);
+        AppointmentSlot skippedSingle = saveSlot(
+                practice, occurrence.atTime(14, 0), Set.of(BillingType.STATUTORY));
+        RecurringSlotQuotaCommand skipCommand = recurringQuotaCommand(
+                UUID.randomUUID(), LocalTime.of(14, 0), 20, 1,
+                occurrence, occurrence);
+        RecurringSlotQuotaPreview skipPreview = asPractice(
+                () -> workflow.previewRecurringSlotQuota(skipCommand));
+        RecurringSlotConflictView skipConflict = conflictAt(skipPreview, occurrence.atTime(14, 0));
+
+        RecurringSlotQuotaReceipt skipped = asPractice(() -> workflow.createRecurringSlotQuota(
+                skipCommand,
+                List.of(new RecurringSlotConflictDecision(
+                        skipConflict.recurringStartsAt(),
+                        RecurringSlotConflictResolution.SKIP_RECURRING,
+                        Set.of()))));
+
+        assertThat(skipped.generatedSlots()).isZero();
+        assertThat(skipped.skippedConflicts()).isOne();
+        assertThat(slots.findById(skippedSingle.getId()).orElseThrow().getStatus())
+                .isEqualTo(SlotStatus.AVAILABLE);
+        assertThat(calendarGateway.findBySlotId(skippedSingle.getId()).orElseThrow().status())
+                .isEqualTo(PracticeCalendarGateway.EntryStatus.PUBLISHED);
+
+        AppointmentSlot replacedSingle = saveSlot(
+                practice, occurrence.atTime(15, 0), Set.of(BillingType.STATUTORY));
+        RecurringSlotQuotaCommand replaceCommand = recurringQuotaCommand(
+                UUID.randomUUID(), LocalTime.of(15, 0), 20, 1,
+                occurrence, occurrence);
+        RecurringSlotQuotaPreview replacePreview = asPractice(
+                () -> workflow.previewRecurringSlotQuota(replaceCommand));
+        RecurringSlotConflictView replaceConflict = conflictAt(
+                replacePreview, occurrence.atTime(15, 0));
+
+        RecurringSlotQuotaReceipt replaced = asPractice(() -> workflow.createRecurringSlotQuota(
+                replaceCommand,
+                List.of(new RecurringSlotConflictDecision(
+                        replaceConflict.recurringStartsAt(),
+                        RecurringSlotConflictResolution.CANCEL_SINGLE_SLOTS,
+                        Set.of(replacedSingle.getId())))));
+
+        assertThat(replaced.generatedSlots()).isOne();
+        assertThat(replaced.skippedConflicts()).isZero();
+        assertThat(slots.findById(replacedSingle.getId()).orElseThrow().getStatus())
+                .isEqualTo(SlotStatus.CANCELLED);
+        assertThat(calendarGateway.findBySlotId(replacedSingle.getId()).orElseThrow().status())
+                .isEqualTo(PracticeCalendarGateway.EntryStatus.CANCELLED);
+        assertThat(slots.findByRecurringQuota_Id(replaced.quotaId()))
+                .singleElement()
+                .satisfies(slot -> {
+                    assertThat(slot.getStartAt()).isEqualTo(occurrence.atTime(15, 0));
+                    assertThat(slot.getStatus()).isEqualTo(SlotStatus.AVAILABLE);
+                    assertThat(calendarGateway.findBySlotId(slot.getId()).orElseThrow().status())
+                            .isEqualTo(PracticeCalendarGateway.EntryStatus.PUBLISHED);
+                });
+    }
+
+    @Test
+    @Transactional
+    void staleConflictResolutionNeverDeletesAnOfferedOrNewSingleSlot() {
+        Practice practice = savePractice();
+        LocalDate occurrence = nextWeekdayAtLeast(DayOfWeek.THURSDAY, 3);
+        AppointmentSlot becameOffered = saveSlot(
+                practice, occurrence.atTime(16, 0), Set.of(BillingType.STATUTORY));
+        RecurringSlotQuotaCommand offeredCommand = recurringQuotaCommand(
+                UUID.randomUUID(), LocalTime.of(16, 0), 20, 1,
+                occurrence, occurrence);
+        RecurringSlotConflictView offeredConflict = conflictAt(
+                asPractice(() -> workflow.previewRecurringSlotQuota(offeredCommand)),
+                occurrence.atTime(16, 0));
+        becameOffered.markOffered();
+        slots.saveAndFlush(becameOffered);
+
+        RecurringSlotQuotaReceipt offeredResult = asPractice(() -> workflow.createRecurringSlotQuota(
+                offeredCommand,
+                List.of(new RecurringSlotConflictDecision(
+                        offeredConflict.recurringStartsAt(),
+                        RecurringSlotConflictResolution.CANCEL_SINGLE_SLOTS,
+                        Set.of(becameOffered.getId())))));
+
+        assertThat(offeredResult.generatedSlots()).isZero();
+        assertThat(offeredResult.skippedConflicts()).isOne();
+        assertThat(slots.findById(becameOffered.getId()).orElseThrow().getStatus())
+                .isEqualTo(SlotStatus.OFFERED);
+
+        RecurringSlotQuotaCommand newConflictCommand = recurringQuotaCommand(
+                UUID.randomUUID(), LocalTime.of(17, 0), 20, 1,
+                occurrence, occurrence);
+        RecurringSlotQuotaPreview emptyPreview = asPractice(
+                () -> workflow.previewRecurringSlotQuota(newConflictCommand));
+        assertThat(emptyPreview.conflicts()).isEmpty();
+        AppointmentSlot appearedAfterPreview = saveSlot(
+                practice, occurrence.atTime(17, 0), Set.of(BillingType.STATUTORY));
+
+        RecurringSlotQuotaReceipt newConflictResult = asPractice(() -> workflow.createRecurringSlotQuota(
+                newConflictCommand, List.of()));
+
+        assertThat(newConflictResult.generatedSlots()).isZero();
+        assertThat(newConflictResult.skippedConflicts()).isOne();
+        assertThat(slots.findById(appearedAfterPreview.getId()).orElseThrow().getStatus())
+                .isEqualTo(SlotStatus.AVAILABLE);
+    }
+
+    @Test
+    @Transactional
+    void conflictDecisionsAreAppliedPerCandidateEvenForOneLongSingleSlot() {
+        Practice practice = savePractice();
+        LocalDate occurrence = nextWeekdayAtLeast(DayOfWeek.FRIDAY, 3);
+        AppointmentSlot longSingle = saveSlot(
+                practice, occurrence.atTime(18, 0), 60, Set.of(BillingType.STATUTORY));
+        RecurringSlotQuotaCommand command = recurringQuotaCommand(
+                UUID.randomUUID(), LocalTime.of(18, 0), 20, 3,
+                occurrence, occurrence);
+        RecurringSlotQuotaPreview preview = asPractice(
+                () -> workflow.previewRecurringSlotQuota(command));
+
+        assertThat(preview.conflicts()).hasSize(3).allSatisfy(conflict -> {
+            assertThat(conflict.replacementAllowed()).isTrue();
+            assertThat(conflict.existingConflicts())
+                    .extracting(RecurringSlotConflictItemView::id)
+                    .containsExactly(longSingle.getId());
+        });
+        List<RecurringSlotConflictDecision> decisions = List.of(
+                new RecurringSlotConflictDecision(
+                        occurrence.atTime(18, 0),
+                        RecurringSlotConflictResolution.CANCEL_SINGLE_SLOTS,
+                        Set.of(longSingle.getId())),
+                new RecurringSlotConflictDecision(
+                        occurrence.atTime(18, 20),
+                        RecurringSlotConflictResolution.SKIP_RECURRING,
+                        Set.of()),
+                new RecurringSlotConflictDecision(
+                        occurrence.atTime(18, 40),
+                        RecurringSlotConflictResolution.CANCEL_SINGLE_SLOTS,
+                        Set.of(longSingle.getId())));
+
+        RecurringSlotQuotaReceipt receipt = asPractice(
+                () -> workflow.createRecurringSlotQuota(command, decisions));
+
+        assertThat(receipt.generatedSlots()).isEqualTo(2);
+        assertThat(receipt.skippedConflicts()).isOne();
+        assertThat(slots.findById(longSingle.getId()).orElseThrow().getStatus())
+                .isEqualTo(SlotStatus.CANCELLED);
+        assertThat(slots.findByRecurringQuota_Id(receipt.quotaId()))
+                .extracting(AppointmentSlot::getStartAt)
+                .containsExactlyInAnyOrder(
+                        occurrence.atTime(18, 0),
+                        occurrence.atTime(18, 40));
+    }
+
+    @Test
+    void patientCannotPreviewOrResolvePracticeConflicts() {
+        savePractice();
+        LocalDate occurrence = nextWeekdayAtLeast(DayOfWeek.MONDAY, 3);
+        RecurringSlotQuotaCommand command = recurringQuotaCommand(
+                UUID.randomUUID(), LocalTime.of(9, 0), 20, 1,
+                occurrence, occurrence);
+
+        assertThatThrownBy(() -> asPatient(
+                ANNA, () -> workflow.previewRecurringSlotQuota(command)))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> asPatient(
+                ANNA, () -> workflow.createRecurringSlotQuota(command, List.of())))
                 .isInstanceOf(AccessDeniedException.class);
     }
 
@@ -1278,6 +1725,54 @@ class PortalWorkflowAcceptanceTest {
                 durationMinutes);
     }
 
+    private RecurringSlotQuotaCommand recurringQuotaCommand(
+            UUID idempotencyKey,
+            LocalTime firstStartTime,
+            int durationMinutes,
+            int slotsPerOccurrence,
+            LocalDate validFrom,
+            LocalDate validUntil) {
+        return new RecurringSlotQuotaCommand(
+                idempotencyKey,
+                Specialty.DERMATOLOGY,
+                AppointmentType.SKIN_CANCER_SCREENING,
+                validFrom.getDayOfWeek(),
+                firstStartTime,
+                durationMinutes,
+                slotsPerOccurrence,
+                validFrom,
+                validUntil,
+                Set.of(BillingType.STATUTORY, BillingType.PRIVATE),
+                true,
+                "");
+    }
+
+    private RecurringSlotConflictView conflictAt(
+            RecurringSlotQuotaPreview preview,
+            LocalDateTime recurringStartsAt) {
+        return preview.conflicts().stream()
+                .filter(conflict -> conflict.recurringStartsAt().equals(recurringStartsAt))
+                .findFirst()
+                .orElseThrow();
+    }
+
+    private void assertConflict(
+            RecurringSlotQuotaPreview preview,
+            LocalDateTime recurringStartsAt,
+            RecurringSlotConflictKind expectedKind,
+            boolean replacementAllowed,
+            UUID expectedExistingId) {
+        RecurringSlotConflictView conflict = conflictAt(preview, recurringStartsAt);
+        assertThat(conflict.replacementAllowed()).isEqualTo(replacementAllowed);
+        assertThat(conflict.existingConflicts())
+                .singleElement()
+                .satisfies(item -> {
+                    assertThat(item.id()).isEqualTo(expectedExistingId);
+                    assertThat(item.kind()).isEqualTo(expectedKind);
+                    assertThat(item.deletable()).isEqualTo(replacementAllowed);
+                });
+    }
+
     private PortalViews.BookingReceipt acceptWhenReleased(
             UUID offerId, CountDownLatch ready, CountDownLatch start) throws InterruptedException {
         ready.countDown();
@@ -1409,12 +1904,20 @@ class PortalWorkflowAcceptanceTest {
             Practice practice,
             LocalDateTime startsAt,
             Set<BillingType> acceptedBillingTypes) {
+        return saveSlot(practice, startsAt, 20, acceptedBillingTypes);
+    }
+
+    private AppointmentSlot saveSlot(
+            Practice practice,
+            LocalDateTime startsAt,
+            int durationMinutes,
+            Set<BillingType> acceptedBillingTypes) {
         AppointmentSlot slot = slots.saveAndFlush(new AppointmentSlot(
                 practice,
                 Specialty.DERMATOLOGY,
                 AppointmentType.SKIN_CANCER_SCREENING,
                 startsAt,
-                20,
+                durationMinutes,
                 acceptedBillingTypes,
                 true,
                 CalendarSource.LOCAL_DEMO,

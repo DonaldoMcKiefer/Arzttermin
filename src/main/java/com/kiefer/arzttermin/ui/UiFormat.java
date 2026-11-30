@@ -67,6 +67,11 @@ final class UiFormat {
                 .withLocale(locale()).format(value);
     }
 
+    static String weekday(DayOfWeek value) {
+        if (value == null) return "–";
+        return value.getDisplayName(TextStyle.FULL, locale());
+    }
+
     static String availabilitySummary(
             AvailabilityMode mode,
             List<AvailabilityWindow> windows,

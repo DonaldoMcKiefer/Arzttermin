@@ -5,6 +5,13 @@ import com.kiefer.arzttermin.service.PortalException;
 import com.kiefer.arzttermin.service.PortalWorkflowService;
 import com.kiefer.arzttermin.service.dto.PortalViews;
 import com.kiefer.arzttermin.service.dto.PracticeAppointmentCommand;
+import com.kiefer.arzttermin.service.dto.RecurringSlotConflictDecision;
+import com.kiefer.arzttermin.service.dto.RecurringSlotConflictItemView;
+import com.kiefer.arzttermin.service.dto.RecurringSlotConflictKind;
+import com.kiefer.arzttermin.service.dto.RecurringSlotConflictResolution;
+import com.kiefer.arzttermin.service.dto.RecurringSlotConflictView;
+import com.kiefer.arzttermin.service.dto.RecurringSlotQuotaCommand;
+import com.kiefer.arzttermin.service.dto.RecurringSlotQuotaPreview;
 import com.kiefer.arzttermin.service.dto.ReleaseAppointmentCommand;
 import com.kiefer.arzttermin.service.dto.SlotCommand;
 import com.kiefer.arzttermin.ui.component.StatusBadge;
@@ -27,6 +34,7 @@ import com.vaadin.flow.component.icon.VaadinIcon;
 import com.vaadin.flow.component.textfield.IntegerField;
 import com.vaadin.flow.component.notification.Notification;
 import com.vaadin.flow.component.notification.NotificationVariant;
+import com.vaadin.flow.component.radiobutton.RadioButtonGroup;
 import com.vaadin.flow.component.textfield.TextArea;
 import com.vaadin.flow.component.textfield.TextField;
 import com.vaadin.flow.component.timepicker.TimePicker;
@@ -35,11 +43,14 @@ import com.vaadin.flow.router.HasDynamicTitle;
 import com.vaadin.flow.router.Route;
 import jakarta.annotation.security.RolesAllowed;
 
+import java.time.DayOfWeek;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -51,6 +62,9 @@ public class PracticeView extends Composite<Div> implements HasDynamicTitle {
     private final PortalWorkflowService service;
     private final Grid<PortalViews.PracticeAppointmentView> appointmentGrid =
             new Grid<>(PortalViews.PracticeAppointmentView.class, false);
+    private final Grid<PortalViews.RecurringSlotQuotaView> quotaGrid =
+            new Grid<>(PortalViews.RecurringSlotQuotaView.class, false);
+    private final Div quotaEmpty = new Div();
     private final Div appointmentDetail = new Div();
     private final Grid<PortalViews.PracticeSlotView> slotGrid = new Grid<>(PortalViews.PracticeSlotView.class, false);
     private final Div demandNotice = new Div();
@@ -63,11 +77,12 @@ public class PracticeView extends Composite<Div> implements HasDynamicTitle {
         this.service = service;
         Div page = getContent();
         page.addClassNames("content-page", "workspace-page");
-        page.add(header(), demandNotice, languageProfile(), calendarNotice(),
+        page.add(header(), demandNotice, languageProfile(), calendarNotice(), recurringQuotasPanel(),
                 appointmentsPanel(), appointmentDetail, slotsPanel(), detail);
         demandNotice.addClassNames("notice-card", "practice-demand-card");
         appointmentDetail.addClassName("workspace-detail");
         detail.addClassName("workspace-detail");
+        configureQuotaGrid();
         configureAppointmentGrid();
         configureSlotGrid();
         refresh();
@@ -139,6 +154,64 @@ public class PracticeView extends Composite<Div> implements HasDynamicTitle {
         return notice;
     }
 
+    private Div recurringQuotasPanel() {
+        Div panel = new Div();
+        panel.addClassNames("workspace-card", "recurring-quotas-card");
+
+        Div copy = new Div(new H2(I18n.t("practice.quotas.title")),
+                new Paragraph(I18n.t("practice.quotas.intro")));
+        copy.getComponentAt(1).addClassName("muted");
+        Button add = new Button(I18n.t("practice.quotas.add"), VaadinIcon.PLUS.create(),
+                event -> openRecurringQuotaDialog());
+        add.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
+        Div heading = new Div(copy, add);
+        heading.addClassName("panel-heading");
+
+        quotaEmpty.add(VaadinIcon.CALENDAR_CLOCK.create(),
+                new Div(strong(I18n.t("practice.quotas.empty.title")),
+                        new Paragraph(I18n.t("practice.quotas.empty.body"))));
+        quotaEmpty.addClassName("empty-state");
+        panel.add(heading, quotaGrid, quotaEmpty);
+        return panel;
+    }
+
+    private void configureQuotaGrid() {
+        quotaGrid.addColumn(new ComponentRenderer<>(quota -> {
+            Div rule = new Div();
+            Span appointment = strong(UiFormat.appointmentType(quota.appointmentType()));
+            Span specialty = new Span(UiFormat.specialty(quota.specialty()));
+            specialty.getStyle().set("display", "block");
+            specialty.addClassName("muted");
+            Span summary = new Span(I18n.t("practice.quotas.rule.summary",
+                    UiFormat.weekday(quota.weekday()), UiFormat.time(quota.firstStartTime()),
+                    quota.slotsPerOccurrence(), quota.durationMinutes()));
+            summary.getStyle().set("display", "block");
+            rule.add(appointment, specialty, summary);
+            return rule;
+        })).setHeader(I18n.t("practice.quotas.column.rule")).setAutoWidth(true).setFlexGrow(1);
+        quotaGrid.addColumn(quota -> I18n.t("practice.quotas.period.summary",
+                        UiFormat.date(quota.validFrom()), UiFormat.date(quota.validUntil())))
+                .setHeader(I18n.t("practice.quotas.column.period")).setAutoWidth(true);
+        quotaGrid.addColumn(quota -> I18n.t("practice.quotas.generated.summary",
+                        quota.generatedSlotCount(), quota.skippedConflictCount()))
+                .setHeader(I18n.t("practice.quotas.column.generated")).setAutoWidth(true);
+        quotaGrid.addColumn(new ComponentRenderer<>(this::quotaStatus))
+                .setHeader(I18n.t("practice.quotas.column.status")).setAutoWidth(true).setFlexGrow(0);
+        quotaGrid.addColumn(new ComponentRenderer<>(quota -> {
+            if (quota.status() != RecurringSlotQuotaStatus.ACTIVE
+                    || quota.validUntil().isBefore(LocalDate.now())) {
+                return new Span("–");
+            }
+            Button deactivate = new Button(I18n.t("practice.quotas.deactivate.button"),
+                    event -> confirmQuotaDeactivation(quota));
+            deactivate.addThemeVariants(ButtonVariant.LUMO_ERROR, ButtonVariant.LUMO_TERTIARY);
+            return deactivate;
+        })).setHeader(I18n.t("practice.quotas.column.actions")).setAutoWidth(true).setFlexGrow(0);
+        quotaGrid.setAllRowsVisible(true);
+        quotaGrid.addClassNames("workspace-grid", "recurring-quotas-grid");
+        quotaGrid.getElement().setAttribute("aria-label", I18n.t("practice.quotas.title"));
+    }
+
     private Div appointmentsPanel() {
         Div panel = new Div();
         panel.addClassName("workspace-card");
@@ -197,12 +270,17 @@ public class PracticeView extends Composite<Div> implements HasDynamicTitle {
             select.addThemeVariants(ButtonVariant.LUMO_TERTIARY_INLINE);
             return select;
         })).setHeader("").setAutoWidth(true).setFlexGrow(0);
-        slotGrid.setAllRowsVisible(true);
-        slotGrid.addClassName("workspace-grid");
+        slotGrid.setHeight("32rem");
+        slotGrid.setPageSize(25);
+        slotGrid.addClassNames("workspace-grid", "practice-slot-grid");
     }
 
     private void refresh() {
         renderDemandNotice();
+        List<PortalViews.RecurringSlotQuotaView> quotas = service.recurringSlotQuotas();
+        quotaGrid.setItems(quotas);
+        quotaGrid.setVisible(!quotas.isEmpty());
+        quotaEmpty.setVisible(quotas.isEmpty());
         List<PortalViews.PracticeAppointmentView> appointments = service.practiceAppointments();
         appointmentGrid.setItems(appointments);
         if (selectedAppointmentId != null) {
@@ -586,6 +664,312 @@ public class PracticeView extends Composite<Div> implements HasDynamicTitle {
         dialog.open();
     }
 
+    private void openRecurringQuotaDialog() {
+        UUID idempotencyKey = UUID.randomUUID();
+        LocalDate today = LocalDate.now();
+        Dialog dialog = new Dialog();
+        dialog.setHeaderTitle(I18n.t("practice.quotas.dialog.title"));
+        dialog.setWidth("min(48rem, calc(100vw - 2rem))");
+
+        Paragraph explanation = new Paragraph(I18n.t("practice.quotas.dialog.intro"));
+        explanation.addClassName("dialog-intro");
+        ComboBox<Specialty> specialty = new ComboBox<>(I18n.t("practice.field.specialty"));
+        specialty.setItems(Specialty.values());
+        specialty.setItemLabelGenerator(UiFormat::specialty);
+        specialty.setValue(Specialty.DERMATOLOGY);
+        specialty.setRequiredIndicatorVisible(true);
+        ComboBox<AppointmentType> type = new ComboBox<>(I18n.t("practice.field.appointmentType"));
+        type.setItems(AppointmentType.values());
+        type.setItemLabelGenerator(UiFormat::appointmentType);
+        type.setValue(AppointmentType.SKIN_CANCER_SCREENING);
+        type.setRequiredIndicatorVisible(true);
+        ComboBox<DayOfWeek> weekday = new ComboBox<>(I18n.t("practice.quotas.field.weekday"));
+        weekday.setItems(DayOfWeek.values());
+        weekday.setItemLabelGenerator(UiFormat::weekday);
+        weekday.setValue(DayOfWeek.MONDAY);
+        weekday.setRequiredIndicatorVisible(true);
+        TimePicker firstTime = new TimePicker(I18n.t("practice.quotas.field.firstTime"));
+        firstTime.setLocale(UI.getCurrent().getLocale());
+        firstTime.setStep(Duration.ofMinutes(15));
+        firstTime.setValue(LocalTime.of(8, 0));
+        firstTime.setRequiredIndicatorVisible(true);
+        IntegerField duration = new IntegerField(I18n.t("practice.field.duration"));
+        duration.setMin(5);
+        duration.setMax(240);
+        duration.setStepButtonsVisible(true);
+        duration.setValue(20);
+        duration.setRequiredIndicatorVisible(true);
+        IntegerField slotsPerWeek = new IntegerField(I18n.t("practice.quotas.field.slotsPerWeek"));
+        slotsPerWeek.setMin(1);
+        slotsPerWeek.setMax(20);
+        slotsPerWeek.setStepButtonsVisible(true);
+        slotsPerWeek.setValue(3);
+        slotsPerWeek.setRequiredIndicatorVisible(true);
+        DatePicker validFrom = new DatePicker(I18n.t("practice.quotas.field.validFrom"));
+        validFrom.setLocale(UI.getCurrent().getLocale());
+        validFrom.setMin(today);
+        validFrom.setValue(today.plusDays(1));
+        validFrom.setRequiredIndicatorVisible(true);
+        DatePicker validUntil = new DatePicker(I18n.t("practice.quotas.field.validUntil"));
+        validUntil.setLocale(UI.getCurrent().getLocale());
+        validUntil.setMin(validFrom.getValue());
+        validUntil.setMax(validFrom.getValue().plusMonths(3));
+        validUntil.setValue(validFrom.getValue().plusMonths(3));
+        validUntil.setRequiredIndicatorVisible(true);
+        validFrom.addValueChangeListener(event -> {
+            LocalDate from = event.getValue();
+            if (from == null) {
+                return;
+            }
+            validUntil.setMin(from);
+            validUntil.setMax(from.plusMonths(3));
+            if (validUntil.getValue() == null || validUntil.getValue().isBefore(from)
+                    || validUntil.getValue().isAfter(from.plusMonths(3))) {
+                validUntil.setValue(from.plusMonths(3));
+            }
+        });
+        MultiSelectComboBox<BillingType> billing = new MultiSelectComboBox<>(I18n.t("practice.field.billing"));
+        billing.setItems(BillingType.values());
+        billing.setItemLabelGenerator(UiFormat::billingType);
+        billing.select(BillingType.STATUTORY);
+        billing.setRequiredIndicatorVisible(true);
+        Checkbox newPatients = new Checkbox(I18n.t("practice.field.newPatients"), true);
+        TextArea costs = new TextArea(I18n.t("practice.field.costs"));
+        costs.setPlaceholder(I18n.t("practice.field.costs.placeholder"));
+        costs.setMaxLength(300);
+
+        Div form = new Div(specialty, type, weekday, firstTime, duration, slotsPerWeek,
+                validFrom, validUntil, billing, newPatients, costs);
+        form.addClassName("form-grid");
+        billing.addClassName("full-span");
+        newPatients.addClassName("full-span");
+        costs.addClassName("full-span");
+        dialog.add(explanation, form);
+
+        Button save = new Button(I18n.t("practice.quotas.dialog.save"));
+        save.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
+        save.setDisableOnClick(true);
+        save.addClickListener(event -> {
+            try {
+                LocalDate from = require(validFrom.getValue(), I18n.t("practice.quotas.field.validFrom"));
+                LocalDate until = require(validUntil.getValue(), I18n.t("practice.quotas.field.validUntil"));
+                if (until.isBefore(from)) {
+                    throw new PortalException(I18n.t("practice.quotas.validation.range"));
+                }
+                if (until.isAfter(from.plusMonths(3))) {
+                    throw new PortalException(I18n.t("practice.quotas.validation.horizon"));
+                }
+                RecurringSlotQuotaCommand command = new RecurringSlotQuotaCommand(
+                        idempotencyKey,
+                        require(specialty.getValue(), I18n.t("practice.field.specialty")),
+                        require(type.getValue(), I18n.t("practice.field.appointmentType")),
+                        require(weekday.getValue(), I18n.t("practice.quotas.field.weekday")),
+                        require(firstTime.getValue(), I18n.t("practice.quotas.field.firstTime")),
+                        require(duration.getValue(), I18n.t("practice.meta.duration")),
+                        require(slotsPerWeek.getValue(), I18n.t("practice.quotas.field.slotsPerWeek")),
+                        from, until, Set.copyOf(billing.getSelectedItems()), newPatients.getValue(), costs.getValue());
+                RecurringSlotQuotaPreview preview = service.previewRecurringSlotQuota(command);
+                if (preview.conflicts().isEmpty()) {
+                    createRecurringQuota(dialog, save, command, List.of());
+                } else {
+                    openConflictResolutionDialog(dialog, save, command, preview);
+                }
+            } catch (RuntimeException exception) {
+                save.setEnabled(true);
+                error(I18n.userMessage(exception));
+            }
+        });
+        Button close = new Button(I18n.t("practice.common.cancel"), event -> dialog.close());
+        dialog.getFooter().add(close, save);
+        dialog.open();
+    }
+
+    Dialog openConflictResolutionDialog(
+            Dialog quotaDialog,
+            Button quotaSave,
+            RecurringSlotQuotaCommand command,
+            RecurringSlotQuotaPreview preview) {
+        Dialog conflictDialog = new Dialog();
+        conflictDialog.setHeaderTitle(I18n.t("practice.quotas.conflict.title"));
+        conflictDialog.setWidth("min(58rem, calc(100vw - 2rem))");
+
+        Paragraph intro = new Paragraph(I18n.t("practice.quotas.conflict.intro"));
+        intro.addClassName("dialog-intro");
+        Paragraph summary = new Paragraph(I18n.t(
+                "practice.quotas.conflict.summary", preview.conflicts().size(), preview.candidateCount()));
+        summary.addClassName("muted");
+
+        boolean containsProtectedAppointments = preview.conflicts().stream()
+                .anyMatch(conflict -> !conflict.replacementAllowed());
+        Div protectedNotice = new Div(
+                VaadinIcon.LOCK.create(),
+                new Paragraph(I18n.t("practice.quotas.conflict.protected.notice")));
+        protectedNotice.addClassNames("notice-card", "quota-conflict-protected-notice");
+        protectedNotice.setVisible(containsProtectedAppointments);
+
+        Map<LocalDateTime, RadioButtonGroup<RecurringSlotConflictResolution>> choices = new LinkedHashMap<>();
+        Div conflictList = new Div();
+        conflictList.addClassName("quota-conflict-list");
+        conflictList.getStyle()
+                .set("display", "grid")
+                .set("gap", "var(--lumo-space-m)")
+                .set("max-height", "min(28rem, 55vh)")
+                .set("overflow", "auto")
+                .set("padding", "var(--lumo-space-xs)");
+
+        preview.conflicts().forEach(conflict ->
+                conflictList.add(conflictCard(conflict, choices)));
+        conflictDialog.add(intro, summary, protectedNotice, conflictList);
+
+        Button apply = new Button(I18n.t("practice.quotas.conflict.confirm"), event -> {
+            List<RecurringSlotConflictDecision> decisions = preview.conflicts().stream()
+                    .map(conflict -> conflictDecision(conflict, choices.get(conflict.recurringStartsAt())))
+                    .toList();
+            try {
+                createRecurringQuota(quotaDialog, quotaSave, command, decisions);
+                conflictDialog.close();
+            } catch (RuntimeException exception) {
+                error(I18n.userMessage(exception));
+            }
+        });
+        apply.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
+        Button back = new Button(I18n.t("practice.quotas.conflict.cancel"), event -> {
+            conflictDialog.close();
+            quotaSave.setEnabled(true);
+        });
+        conflictDialog.addDialogCloseActionListener(event -> quotaSave.setEnabled(true));
+        conflictDialog.getFooter().add(back, apply);
+        conflictDialog.open();
+        return conflictDialog;
+    }
+
+    private Div conflictCard(
+            RecurringSlotConflictView conflict,
+            Map<LocalDateTime, RadioButtonGroup<RecurringSlotConflictResolution>> choices) {
+        Div card = new Div();
+        card.addClassName("quota-conflict-card");
+        card.getStyle()
+                .set("border", "1px solid var(--lumo-contrast-20pct)")
+                .set("border-radius", "var(--lumo-border-radius-m)")
+                .set("padding", "var(--lumo-space-m)");
+
+        H3 candidate = new H3(I18n.t(
+                "practice.quotas.conflict.candidate",
+                UiFormat.dateTime(conflict.recurringStartsAt()),
+                conflict.recurringDurationMinutes()));
+        candidate.getStyle().set("margin-top", "0");
+        Div existing = new Div();
+        existing.addClassName("quota-conflict-existing");
+        conflict.existingConflicts().forEach(item -> existing.add(conflictItem(item)));
+        card.add(candidate, existing);
+
+        if (conflict.replacementAllowed()) {
+            RadioButtonGroup<RecurringSlotConflictResolution> decision = new RadioButtonGroup<>();
+            decision.setLabel(I18n.t("practice.quotas.conflict.decision.label"));
+            decision.setItems(
+                    RecurringSlotConflictResolution.SKIP_RECURRING,
+                    RecurringSlotConflictResolution.CANCEL_SINGLE_SLOTS);
+            decision.setItemLabelGenerator(resolution -> I18n.t(resolution
+                    == RecurringSlotConflictResolution.SKIP_RECURRING
+                    ? "practice.quotas.conflict.decision.skip"
+                    : "practice.quotas.conflict.decision.cancel"));
+            decision.setValue(RecurringSlotConflictResolution.SKIP_RECURRING);
+            decision.addClassName("quota-conflict-decision");
+            choices.put(conflict.recurringStartsAt(), decision);
+            card.add(decision);
+        } else {
+            Paragraph forced = new Paragraph(I18n.t("practice.quotas.conflict.forced"));
+            forced.addClassName("strong-text");
+            card.add(forced);
+        }
+        return card;
+    }
+
+    private Div conflictItem(RecurringSlotConflictItemView item) {
+        String kind = I18n.t(conflictKindKey(item.kind()));
+        Div conflict = new Div();
+        conflict.addClassName("quota-conflict-item");
+        conflict.add(new Span(I18n.t(
+                "practice.quotas.conflict.item.summary",
+                kind,
+                UiFormat.dateTime(item.startsAt()),
+                item.durationMinutes())));
+        if (item.patientReference() != null && !item.patientReference().isBlank()) {
+            Span patient = new Span(I18n.t(
+                    "practice.quotas.conflict.patient", item.patientReference()));
+            patient.addClassName("muted");
+            patient.getStyle().set("display", "block");
+            conflict.add(patient);
+        }
+        return conflict;
+    }
+
+    private String conflictKindKey(RecurringSlotConflictKind kind) {
+        return switch (kind) {
+            case FREE_SINGLE_SLOT -> "practice.quotas.conflict.kind.free";
+            case OFFERED_SLOT -> "practice.quotas.conflict.kind.offered";
+            case BOOKED_SLOT -> "practice.quotas.conflict.kind.booked";
+            case CONFIRMED_PRACTICE_APPOINTMENT -> "practice.quotas.conflict.kind.stock";
+            case RECURRING_SLOT -> "practice.quotas.conflict.kind.recurring";
+        };
+    }
+
+    RecurringSlotConflictDecision conflictDecision(
+            RecurringSlotConflictView conflict,
+            RadioButtonGroup<RecurringSlotConflictResolution> choice) {
+        RecurringSlotConflictResolution resolution = conflict.replacementAllowed() && choice != null
+                ? choice.getValue()
+                : RecurringSlotConflictResolution.SKIP_RECURRING;
+        Set<UUID> expectedSlotIds = resolution == RecurringSlotConflictResolution.CANCEL_SINGLE_SLOTS
+                ? conflict.existingConflicts().stream()
+                        .filter(RecurringSlotConflictItemView::deletable)
+                        .map(RecurringSlotConflictItemView::id)
+                        .collect(java.util.stream.Collectors.toUnmodifiableSet())
+                : Set.of();
+        return new RecurringSlotConflictDecision(
+                conflict.recurringStartsAt(), resolution, expectedSlotIds);
+    }
+
+    private void createRecurringQuota(
+            Dialog quotaDialog,
+            Button quotaSave,
+            RecurringSlotQuotaCommand command,
+            List<RecurringSlotConflictDecision> decisions) {
+        try {
+            var receipt = service.createRecurringSlotQuota(command, decisions);
+            quotaDialog.close();
+            refresh();
+            success(receipt.alreadyExisted()
+                    ? I18n.t("practice.quotas.existing")
+                    : I18n.t("practice.quotas.success.created",
+                            receipt.generatedSlots(), receipt.skippedConflicts()));
+        } catch (RuntimeException exception) {
+            quotaSave.setEnabled(true);
+            throw exception;
+        }
+    }
+
+    private void confirmQuotaDeactivation(PortalViews.RecurringSlotQuotaView quota) {
+        ConfirmDialog dialog = new ConfirmDialog();
+        dialog.setHeader(I18n.t("practice.quotas.deactivate.header"));
+        dialog.setText(I18n.t("practice.quotas.deactivate.text"));
+        dialog.setCancelable(true);
+        dialog.setCancelText(I18n.t("practice.common.keep"));
+        dialog.setConfirmText(I18n.t("practice.quotas.deactivate.confirm"));
+        dialog.setConfirmButtonTheme("error primary");
+        dialog.addConfirmListener(event -> {
+            try {
+                var result = service.deactivateRecurringSlotQuota(quota.id());
+                refresh();
+                success(I18n.t("practice.quotas.deactivate.success",
+                        result.cancelledAvailableSlots(), result.preservedOfferedOrBookedSlots()));
+            } catch (RuntimeException exception) {
+                error(I18n.userMessage(exception));
+            }
+        });
+        dialog.open();
+    }
+
     private void openCreateDialog() {
         Dialog dialog = new Dialog();
         dialog.setHeaderTitle(I18n.t("practice.createSlot.title"));
@@ -676,6 +1060,16 @@ public class PracticeView extends Composite<Div> implements HasDynamicTitle {
             case CANCELLED -> StatusBadge.Tone.DANGER;
         };
         return StatusBadge.of(UiFormat.slotStatus(status), tone);
+    }
+
+    private StatusBadge quotaStatus(PortalViews.RecurringSlotQuotaView quota) {
+        if (quota.status() == RecurringSlotQuotaStatus.CANCELLED) {
+            return StatusBadge.of(I18n.t("practice.quotas.status.cancelled"), StatusBadge.Tone.NEUTRAL);
+        }
+        if (quota.validUntil().isBefore(LocalDate.now())) {
+            return StatusBadge.of(I18n.t("practice.quotas.status.ended"), StatusBadge.Tone.NEUTRAL);
+        }
+        return StatusBadge.of(I18n.t("practice.quotas.status.active"), StatusBadge.Tone.SUCCESS);
     }
 
     private StatusBadge appointmentStatus(PracticeAppointmentStatus status) {

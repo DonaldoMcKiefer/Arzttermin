@@ -35,6 +35,10 @@ public class AppointmentSlot {
     @JoinColumn(name = "practice_id", nullable = false)
     private Practice practice;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "recurring_quota_id")
+    private RecurringSlotQuota recurringQuota;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "specialty", nullable = false, length = 50)
     private Specialty specialty;
@@ -82,6 +86,39 @@ public class AppointmentSlot {
     protected AppointmentSlot() {
     }
 
+    public static AppointmentSlot fromRecurringQuota(
+            RecurringSlotQuota recurringQuota,
+            LocalDateTime startAt,
+            String externalCalendarReference) {
+        return fromRecurringQuota(
+                recurringQuota,
+                startAt,
+                externalCalendarReference,
+                Instant.now());
+    }
+
+    public static AppointmentSlot fromRecurringQuota(
+            RecurringSlotQuota recurringQuota,
+            LocalDateTime startAt,
+            String externalCalendarReference,
+            Instant createdAt) {
+        RecurringSlotQuota quota = Objects.requireNonNull(recurringQuota, "recurringQuota");
+        AppointmentSlot slot = new AppointmentSlot(
+                quota.getPractice(),
+                quota.getSpecialty(),
+                quota.getAppointmentType(),
+                startAt,
+                quota.getDurationMinutes(),
+                quota.getAcceptedBillingTypes(),
+                quota.isAcceptsNewPatients(),
+                CalendarSource.LOCAL_DEMO,
+                externalCalendarReference,
+                quota.getTreatmentCostInformation(),
+                createdAt);
+        slot.recurringQuota = quota;
+        return slot;
+    }
+
     public AppointmentSlot(Practice practice, Specialty specialty, AppointmentType appointmentType,
                            LocalDateTime startAt, int durationMinutes,
                            Set<BillingType> acceptedBillingTypes, boolean acceptsNewPatients,
@@ -119,6 +156,7 @@ public class AppointmentSlot {
 
     public UUID getId() { return id; }
     public Practice getPractice() { return practice; }
+    public RecurringSlotQuota getRecurringQuota() { return recurringQuota; }
     public Specialty getSpecialty() { return specialty; }
     public AppointmentType getAppointmentType() { return appointmentType; }
     public LocalDateTime getStartAt() { return startAt; }
@@ -139,7 +177,10 @@ public class AppointmentSlot {
 
     public void releaseAfterUnsuccessfulOffer() {
         requireStatus(SlotStatus.OFFERED);
-        status = SlotStatus.AVAILABLE;
+        status = recurringQuota != null
+                && recurringQuota.getStatus() == RecurringSlotQuotaStatus.CANCELLED
+                ? SlotStatus.CANCELLED
+                : SlotStatus.AVAILABLE;
     }
 
     public void markBooked() {

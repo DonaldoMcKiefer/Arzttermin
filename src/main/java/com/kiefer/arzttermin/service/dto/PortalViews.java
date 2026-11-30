@@ -2,8 +2,11 @@ package com.kiefer.arzttermin.service.dto;
 
 import com.kiefer.arzttermin.domain.*;
 
+import java.time.DayOfWeek;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -65,6 +68,16 @@ public final class PortalViews {
             UUID id, String patientReference, Specialty specialty, AppointmentType appointmentType,
             LocalDateTime startsAt, int durationMinutes, PracticeAppointmentStatus status,
             UUID releasedSlotId, SlotStatus releasedSlotStatus) {
+    }
+
+    public record RecurringSlotQuotaView(
+            UUID id, Specialty specialty, AppointmentType appointmentType,
+            DayOfWeek weekday, LocalTime firstStartTime,
+            int durationMinutes, int slotsPerOccurrence,
+            LocalDate validFrom, LocalDate validUntil,
+            Set<BillingType> acceptedBillingTypes, boolean acceptsNewPatients,
+            String treatmentCostInformation, RecurringSlotQuotaStatus status,
+            int generatedSlotCount, int skippedConflictCount, Instant createdAt) {
     }
 
     /** Intentionally contains neither service tier nor portal fee. */

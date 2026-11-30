@@ -5,6 +5,7 @@ import com.vaadin.flow.component.UI;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
+import java.time.DayOfWeek;
 import java.time.Instant;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -40,5 +41,18 @@ class UiFormatTest {
         assertThat(UiFormat.dateTime(Instant.parse("2026-11-30T10:15:00Z")))
                 .contains("30.11.2026", "11:15");
         assertThat(UiFormat.dateTime((Instant) null)).isEqualTo("–");
+    }
+
+    @Test
+    void formatsWeekdaysForTheSelectedInterfaceLanguage() {
+        UI ui = new UI();
+        UI.setCurrent(ui);
+
+        ui.setLocale(SupportedLanguage.GERMAN.toLocale());
+        assertThat(UiFormat.weekday(DayOfWeek.MONDAY)).isEqualTo("Montag");
+
+        ui.setLocale(SupportedLanguage.ENGLISH.toLocale());
+        assertThat(UiFormat.weekday(DayOfWeek.MONDAY)).isEqualTo("Monday");
+        assertThat(UiFormat.weekday(null)).isEqualTo("–");
     }
 }

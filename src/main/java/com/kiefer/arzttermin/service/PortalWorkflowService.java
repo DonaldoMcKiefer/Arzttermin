@@ -7,8 +7,17 @@ import com.kiefer.arzttermin.location.PostalCodeGeoService;
 import com.kiefer.arzttermin.payment.PaymentProvider;
 import com.kiefer.arzttermin.repository.*;
 import com.kiefer.arzttermin.service.dto.ContactCommand;
+import com.kiefer.arzttermin.service.dto.DeactivateRecurringSlotQuotaResult;
 import com.kiefer.arzttermin.service.dto.PortalViews;
 import com.kiefer.arzttermin.service.dto.PracticeAppointmentCommand;
+import com.kiefer.arzttermin.service.dto.RecurringSlotConflictDecision;
+import com.kiefer.arzttermin.service.dto.RecurringSlotConflictItemView;
+import com.kiefer.arzttermin.service.dto.RecurringSlotConflictKind;
+import com.kiefer.arzttermin.service.dto.RecurringSlotConflictResolution;
+import com.kiefer.arzttermin.service.dto.RecurringSlotConflictView;
+import com.kiefer.arzttermin.service.dto.RecurringSlotQuotaCommand;
+import com.kiefer.arzttermin.service.dto.RecurringSlotQuotaPreview;
+import com.kiefer.arzttermin.service.dto.RecurringSlotQuotaReceipt;
 import com.kiefer.arzttermin.service.dto.ReleaseAppointmentCommand;
 import com.kiefer.arzttermin.service.dto.SearchRequestCommand;
 import com.kiefer.arzttermin.service.dto.SlotCommand;
@@ -19,10 +28,15 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.*;
 import java.time.temporal.ChronoUnit;
+import java.time.temporal.TemporalAdjusters;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Currency;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -44,6 +58,7 @@ public class PortalWorkflowService {
     private final PortalFeeRepository fees;
     private final PracticeContactRepository contacts;
     private final PracticeAppointmentRepository practiceAppointments;
+    private final RecurringSlotQuotaRepository recurringSlotQuotas;
     private final PostalCodeGeoService geoService;
     private final PracticeCalendarGateway calendarGateway;
     private final PaymentProvider paymentProvider;
@@ -61,6 +76,7 @@ public class PortalWorkflowService {
             PortalFeeRepository fees,
             PracticeContactRepository contacts,
             PracticeAppointmentRepository practiceAppointments,
+            RecurringSlotQuotaRepository recurringSlotQuotas,
             PostalCodeGeoService geoService,
             PracticeCalendarGateway calendarGateway,
             PaymentProvider paymentProvider) {
@@ -76,6 +92,7 @@ public class PortalWorkflowService {
         this.fees = fees;
         this.contacts = contacts;
         this.practiceAppointments = practiceAppointments;
+        this.recurringSlotQuotas = recurringSlotQuotas;
         this.geoService = geoService;
         this.calendarGateway = calendarGateway;
         this.paymentProvider = paymentProvider;
@@ -212,7 +229,7 @@ public class PortalWorkflowService {
         SearchRequest request = searchRequests.findByIdForUpdate(offer.getSearchRequest().getId())
                 .orElseThrow(() -> new PortalException("Die Suchanfrage wurde nicht gefunden."));
         offer.decline(Instant.now(clock));
-        slot.releaseAfterUnsuccessfulOffer();
+        releaseSlotAfterUnsuccessfulOffer(slot);
         request.reopenAfterUnsuccessfulOffer();
     }
 
@@ -237,7 +254,7 @@ public class PortalWorkflowService {
     @PreAuthorize("hasRole('PRACTICE')")
     @Transactional
     public UUID createPracticeAppointment(PracticeAppointmentCommand command) {
-        Practice practice = practices.findByUsername(currentActor.username())
+        Practice practice = practices.findByUsernameForUpdate(currentActor.username())
                 .orElseThrow(() -> new PortalException("Für dieses Demokonto fehlt die Praxis."));
         requireFuturePracticeAppointment(command.startsAt());
         PracticeAppointment appointment = new PracticeAppointment(
@@ -328,9 +345,179 @@ public class PortalWorkflowService {
     }
 
     @PreAuthorize("hasRole('PRACTICE')")
+    @Transactional(readOnly = true)
+    public RecurringSlotQuotaPreview previewRecurringSlotQuota(RecurringSlotQuotaCommand command) {
+        Objects.requireNonNull(command, "command");
+        String username = currentActor.username();
+        practices.findByUsername(username)
+                .orElseThrow(() -> new PortalException("Für dieses Demokonto fehlt die Praxis."));
+        List<RecurringCandidate> candidates = validatedRecurringCandidates(command);
+        if (recurringSlotQuotas
+                .findByPractice_UsernameAndIdempotencyKey(username, command.idempotencyKey())
+                .isPresent()) {
+            return new RecurringSlotQuotaPreview(candidates.size(), List.of());
+        }
+
+        RecurringConflictSources sources = recurringConflictSources(username, command, false);
+        List<RecurringSlotConflictView> conflicts = candidates.stream()
+                .map(candidate -> recurringConflict(candidate, sources))
+                .filter(conflict -> !conflict.isEmpty())
+                .map(this::toRecurringSlotConflictView)
+                .toList();
+        return new RecurringSlotQuotaPreview(candidates.size(), conflicts);
+    }
+
+    @PreAuthorize("hasRole('PRACTICE')")
+    @Transactional
+    public RecurringSlotQuotaReceipt createRecurringSlotQuota(RecurringSlotQuotaCommand command) {
+        return createRecurringSlotQuota(command, List.of());
+    }
+
+    @PreAuthorize("hasRole('PRACTICE')")
+    @Transactional
+    public RecurringSlotQuotaReceipt createRecurringSlotQuota(
+            RecurringSlotQuotaCommand command,
+            List<RecurringSlotConflictDecision> conflictDecisions) {
+        Objects.requireNonNull(command, "command");
+        Objects.requireNonNull(conflictDecisions, "conflictDecisions");
+        String username = currentActor.username();
+        Practice practice = practices.findByUsernameForUpdate(username)
+                .orElseThrow(() -> new PortalException("Für dieses Demokonto fehlt die Praxis."));
+
+        RecurringSlotQuota existingQuota = recurringSlotQuotas
+                .findByPractice_UsernameAndIdempotencyKey(username, command.idempotencyKey())
+                .orElse(null);
+        if (existingQuota != null) {
+            return recurringQuotaReceipt(existingQuota, true);
+        }
+
+        List<RecurringCandidate> candidates = validatedRecurringCandidates(command);
+        Map<LocalDateTime, RecurringSlotConflictDecision> decisionsByStart =
+                recurringConflictDecisions(conflictDecisions, candidates);
+        RecurringConflictSources sources = recurringConflictSources(username, command, true);
+
+        List<RecurringCandidate> candidatesToGenerate = new ArrayList<>();
+        Set<AppointmentSlot> slotsToCancel = new LinkedHashSet<>();
+        int skippedConflicts = 0;
+        for (RecurringCandidate candidate : candidates) {
+            RecurringSlotConflictDecision decision = decisionsByStart.get(candidate.startAt());
+            CandidateConflict conflict = recurringConflict(candidate, sources);
+
+            if (decision != null
+                    && decision.resolution() == RecurringSlotConflictResolution.SKIP_RECURRING) {
+                skippedConflicts++;
+                continue;
+            }
+            if (conflict.isEmpty()) {
+                candidatesToGenerate.add(candidate);
+                continue;
+            }
+            if (decision == null
+                    || decision.resolution() != RecurringSlotConflictResolution.CANCEL_SINGLE_SLOTS
+                    || !conflict.replacementAllowed()
+                    || !conflict.deletableSlotIds().equals(decision.expectedDeletableSlotIds())) {
+                skippedConflicts++;
+                continue;
+            }
+
+            conflict.items().stream()
+                    .map(ExistingRecurringConflict::slot)
+                    .filter(Objects::nonNull)
+                    .forEach(slotsToCancel::add);
+            candidatesToGenerate.add(candidate);
+        }
+
+        String treatmentCost = command.treatmentCostInformation().isBlank()
+                ? defaultTreatmentCostText(command.acceptedBillingTypes())
+                : command.treatmentCostInformation();
+        RecurringSlotQuota quota = recurringSlotQuotas.saveAndFlush(new RecurringSlotQuota(
+                practice,
+                command.idempotencyKey(),
+                command.specialty(),
+                command.appointmentType(),
+                command.weekday(),
+                command.firstStartTime(),
+                command.durationMinutes(),
+                command.slotsPerOccurrence(),
+                command.validFrom(),
+                command.validUntil(),
+                command.acceptedBillingTypes(),
+                command.acceptsNewPatients(),
+                treatmentCost,
+                Instant.now(clock)));
+
+        slotsToCancel.forEach(AppointmentSlot::cancel);
+        List<AppointmentSlot> generatedSlots = candidatesToGenerate.stream()
+                .map(candidate -> AppointmentSlot.fromRecurringQuota(
+                        quota,
+                        candidate.startAt(),
+                        "LOCAL-DEMO-QUOTA-" + quota.getId() + "-" + candidate.sequence(),
+                        Instant.now(clock)))
+                .toList();
+
+        slots.saveAllAndFlush(generatedSlots);
+        quota.markGenerated(generatedSlots.size(), skippedConflicts);
+        recurringSlotQuotas.saveAndFlush(quota);
+        slotsToCancel.forEach(slot -> {
+            try {
+                calendarGateway.cancel(slot.getId(), "Durch Regelkontingent ersetzt");
+            } catch (IllegalArgumentException ignoredAfterRestart) {
+                // The local demo calendar is process-local; the database remains authoritative.
+            }
+        });
+        generatedSlots.forEach(slot -> calendarGateway.publish(new PracticeCalendarGateway.PublishSlotCommand(
+                slot.getId(), practice.getId(), slot.getSpecialty(), slot.getAppointmentType(),
+                slot.getStartAt(), Duration.ofMinutes(slot.getDurationMinutes()))));
+        return recurringQuotaReceipt(quota, false);
+    }
+
+    @PreAuthorize("hasRole('PRACTICE')")
+    @Transactional(readOnly = true)
+    public List<PortalViews.RecurringSlotQuotaView> recurringSlotQuotas() {
+        return recurringSlotQuotas.findByPractice_UsernameOrderByCreatedAtDesc(currentActor.username()).stream()
+                .map(this::toRecurringSlotQuotaView)
+                .toList();
+    }
+
+    @PreAuthorize("hasRole('PRACTICE')")
+    @Transactional
+    public DeactivateRecurringSlotQuotaResult deactivateRecurringSlotQuota(UUID quotaId) {
+        String username = currentActor.username();
+        RecurringSlotQuota quota = recurringSlotQuotas
+                .findByIdAndPracticeUsernameForUpdate(quotaId, username)
+                .orElseThrow(() -> new PortalException(
+                        "Das Regelkontingent wurde nicht gefunden oder gehört zu einer anderen Praxis."));
+        if (quota.getStatus() == RecurringSlotQuotaStatus.CANCELLED) {
+            return new DeactivateRecurringSlotQuotaResult(quotaId, 0, 0, true);
+        }
+
+        LocalDateTime now = LocalDateTime.now(clock);
+        List<AppointmentSlot> quotaSlots = slots.findByRecurringQuota_Id(quotaId);
+        int preserved = (int) quotaSlots.stream()
+                .filter(slot -> slot.getStatus() == SlotStatus.OFFERED || slot.getStatus() == SlotStatus.BOOKED)
+                .count();
+        List<AppointmentSlot> cancellable = quotaSlots.stream()
+                .filter(slot -> slot.getStatus() == SlotStatus.AVAILABLE)
+                .filter(slot -> slot.getStartAt().isAfter(now))
+                .toList();
+        cancellable.forEach(AppointmentSlot::cancel);
+        quota.cancel();
+        slots.flush();
+        recurringSlotQuotas.flush();
+        cancellable.forEach(slot -> {
+            try {
+                calendarGateway.cancel(slot.getId(), "Regelkontingent durch die Praxis beendet");
+            } catch (IllegalArgumentException ignoredAfterRestart) {
+                // The local demo calendar is process-local; the database remains authoritative.
+            }
+        });
+        return new DeactivateRecurringSlotQuotaResult(quotaId, cancellable.size(), preserved, false);
+    }
+
+    @PreAuthorize("hasRole('PRACTICE')")
     @Transactional
     public UUID createSlot(SlotCommand command) {
-        Practice practice = practices.findByUsername(currentActor.username())
+        Practice practice = practices.findByUsernameForUpdate(currentActor.username())
                 .orElseThrow(() -> new PortalException("Für dieses Demokonto fehlt die Praxis."));
         if (!command.startsAt().isAfter(LocalDateTime.now(clock))) {
             throw new PortalException("Ein freier Termin muss in der Zukunft liegen.");
@@ -526,6 +713,8 @@ public class PortalWorkflowService {
 
     private PracticeAppointment ownedPracticeAppointmentForUpdate(UUID appointmentId) {
         String username = currentActor.username();
+        practices.findByUsernameForUpdate(username)
+                .orElseThrow(() -> new PortalException("Für dieses Demokonto fehlt die Praxis."));
         PracticeAppointment appointment = practiceAppointments.findByIdForUpdate(appointmentId)
                 .orElseThrow(() -> new PortalException("Der Bestandstermin wurde nicht gefunden."));
         if (!appointment.getPractice().getUsername().equals(username)) {
@@ -544,10 +733,21 @@ public class PortalWorkflowService {
                                    SearchRequest request, Instant now) {
         offer.expire(now);
         if (slot.getStatus() == SlotStatus.OFFERED) {
-            slot.releaseAfterUnsuccessfulOffer();
+            releaseSlotAfterUnsuccessfulOffer(slot);
         }
         if (request.getStatus() == SearchRequestStatus.OFFERED) {
             request.reopenAfterUnsuccessfulOffer();
+        }
+    }
+
+    private void releaseSlotAfterUnsuccessfulOffer(AppointmentSlot slot) {
+        slot.releaseAfterUnsuccessfulOffer();
+        if (slot.getStatus() == SlotStatus.CANCELLED) {
+            try {
+                calendarGateway.cancel(slot.getId(), "Beendetes Regelkontingent");
+            } catch (IllegalArgumentException ignoredAfterRestart) {
+                // The local demo calendar is process-local; the database remains authoritative.
+            }
         }
     }
 
@@ -631,6 +831,26 @@ public class PortalWorkflowService {
                 appointment.getStatus(),
                 releasedSlot == null ? null : releasedSlot.getId(),
                 releasedSlot == null ? null : releasedSlot.getStatus());
+    }
+
+    private PortalViews.RecurringSlotQuotaView toRecurringSlotQuotaView(RecurringSlotQuota quota) {
+        return new PortalViews.RecurringSlotQuotaView(
+                quota.getId(),
+                quota.getSpecialty(),
+                quota.getAppointmentType(),
+                quota.getWeekday(),
+                quota.getFirstStartTime(),
+                quota.getDurationMinutes(),
+                quota.getSlotsPerOccurrence(),
+                quota.getValidFrom(),
+                quota.getValidUntil(),
+                Set.copyOf(quota.getAcceptedBillingTypes()),
+                quota.isAcceptsNewPatients(),
+                quota.getTreatmentCostInformation(),
+                quota.getStatus(),
+                quota.getGeneratedSlotCount(),
+                quota.getSkippedSlotCount(),
+                quota.getCreatedAt());
     }
 
     private PortalViews.PracticeSlotView toPracticeSlotView(AppointmentSlot slot) {
@@ -723,7 +943,229 @@ public class PortalWorkflowService {
         return "Behandlungskosten nach Versicherungsstatus; nicht in der Portalgebühr enthalten.";
     }
 
+    private RecurringSlotQuotaReceipt recurringQuotaReceipt(
+            RecurringSlotQuota quota, boolean alreadyExisted) {
+        return new RecurringSlotQuotaReceipt(
+                quota.getId(), quota.getGeneratedSlotCount(), quota.getSkippedSlotCount(), alreadyExisted);
+    }
+
+    private List<RecurringCandidate> validatedRecurringCandidates(RecurringSlotQuotaCommand command) {
+        LocalDate today = LocalDate.now(clock);
+        if (command.validFrom().isBefore(today)) {
+            throw new PortalException("Ein Regelkontingent darf nicht in der Vergangenheit beginnen.");
+        }
+        LocalDate firstOccurrence = command.validFrom()
+                .with(TemporalAdjusters.nextOrSame(command.weekday()));
+        if (firstOccurrence.isAfter(command.validUntil())) {
+            throw new PortalException("Der Zeitraum enthält keinen Termin am gewählten Wochentag.");
+        }
+        return recurringCandidates(command, firstOccurrence, LocalDateTime.now(clock));
+    }
+
+    private Map<LocalDateTime, RecurringSlotConflictDecision> recurringConflictDecisions(
+            List<RecurringSlotConflictDecision> decisions,
+            List<RecurringCandidate> candidates) {
+        Set<LocalDateTime> candidateStarts = candidates.stream()
+                .map(RecurringCandidate::startAt)
+                .collect(Collectors.toUnmodifiableSet());
+        Map<LocalDateTime, RecurringSlotConflictDecision> byStart = new HashMap<>();
+        for (RecurringSlotConflictDecision decision : decisions) {
+            Objects.requireNonNull(decision, "conflictDecision");
+            if (!candidateStarts.contains(decision.recurringStartsAt())) {
+                throw new PortalException(
+                        "Eine Konfliktentscheidung gehört nicht zu diesem Regelkontingent.");
+            }
+            if (byStart.putIfAbsent(decision.recurringStartsAt(), decision) != null) {
+                throw new PortalException(
+                        "Für einen Regeltermin darf nur eine Konfliktentscheidung übermittelt werden.");
+            }
+        }
+        return Map.copyOf(byStart);
+    }
+
+    private RecurringConflictSources recurringConflictSources(
+            String username,
+            RecurringSlotQuotaCommand command,
+            boolean forUpdate) {
+        LocalDateTime queryFrom = command.validFrom().atStartOfDay().minusDays(1);
+        LocalDateTime queryUntil = command.validUntil().plusDays(2).atStartOfDay();
+        List<AppointmentSlot> existingSlots = forUpdate
+                ? slots.findByPracticeUsernameAndStartAtRangeForUpdate(
+                        username, queryFrom, queryUntil)
+                : slots.findByPracticeUsernameAndStartAtRange(
+                        username, queryFrom, queryUntil);
+        List<PracticeAppointment> existingAppointments = practiceAppointments
+                .findByPracticeUsernameAndStartsAtRange(username, queryFrom, queryUntil);
+        return new RecurringConflictSources(existingSlots, existingAppointments);
+    }
+
+    private CandidateConflict recurringConflict(
+            RecurringCandidate candidate,
+            RecurringConflictSources sources) {
+        TimeRange candidateRange = new TimeRange(candidate.startAt(), candidate.endAt());
+        List<ExistingRecurringConflict> conflicts = new ArrayList<>();
+
+        sources.slots().stream()
+                .filter(slot -> slot.getStatus() != SlotStatus.CANCELLED)
+                .filter(slot -> candidateRange.overlaps(
+                        TimeRange.of(slot.getStartAt(), slot.getDurationMinutes())))
+                .map(this::recurringSlotConflict)
+                .forEach(conflicts::add);
+        sources.practiceAppointments().stream()
+                .filter(appointment -> appointment.getStatus() == PracticeAppointmentStatus.SCHEDULED)
+                .filter(appointment -> candidateRange.overlaps(
+                        TimeRange.of(appointment.getStartsAt(), appointment.getDurationMinutes())))
+                .map(appointment -> new ExistingRecurringConflict(
+                        appointment.getId(),
+                        RecurringSlotConflictKind.CONFIRMED_PRACTICE_APPOINTMENT,
+                        appointment.getStartsAt(),
+                        appointment.getDurationMinutes(),
+                        appointment.getPatientReference(),
+                        false,
+                        null))
+                .forEach(conflicts::add);
+        conflicts.sort(Comparator.comparing(ExistingRecurringConflict::startsAt)
+                .thenComparing(conflict -> conflict.kind().ordinal())
+                .thenComparing(ExistingRecurringConflict::id));
+        return new CandidateConflict(candidate, List.copyOf(conflicts));
+    }
+
+    private ExistingRecurringConflict recurringSlotConflict(AppointmentSlot slot) {
+        RecurringSlotConflictKind kind;
+        boolean deletable = false;
+        if (slot.getStatus() == SlotStatus.OFFERED) {
+            kind = RecurringSlotConflictKind.OFFERED_SLOT;
+        } else if (slot.getStatus() == SlotStatus.BOOKED) {
+            kind = RecurringSlotConflictKind.BOOKED_SLOT;
+        } else if (slot.getRecurringQuota() != null) {
+            kind = RecurringSlotConflictKind.RECURRING_SLOT;
+        } else {
+            kind = RecurringSlotConflictKind.FREE_SINGLE_SLOT;
+            deletable = true;
+        }
+        return new ExistingRecurringConflict(
+                slot.getId(), kind, slot.getStartAt(), slot.getDurationMinutes(), "", deletable, slot);
+    }
+
+    private RecurringSlotConflictView toRecurringSlotConflictView(CandidateConflict conflict) {
+        List<RecurringSlotConflictItemView> existingConflicts = conflict.items().stream()
+                .map(item -> new RecurringSlotConflictItemView(
+                        item.id(),
+                        item.kind(),
+                        item.startsAt(),
+                        item.durationMinutes(),
+                        item.patientReference(),
+                        item.deletable()))
+                .toList();
+        return new RecurringSlotConflictView(
+                conflict.candidate().startAt(),
+                conflict.candidate().durationMinutes(),
+                existingConflicts,
+                conflict.replacementAllowed());
+    }
+
+    private List<RecurringCandidate> recurringCandidates(
+            RecurringSlotQuotaCommand command,
+            LocalDate firstOccurrence,
+            LocalDateTime now) {
+        List<RecurringCandidate> candidates = new ArrayList<>();
+        int sequence = 0;
+        for (LocalDate date = firstOccurrence;
+             !date.isAfter(command.validUntil());
+             date = date.plusWeeks(1)) {
+            for (int slotIndex = 0; slotIndex < command.slotsPerOccurrence(); slotIndex++) {
+                LocalDateTime startAt = date.atTime(command.firstStartTime())
+                        .plusMinutes((long) slotIndex * command.durationMinutes());
+                LocalDateTime endAt = startAt.plusMinutes(command.durationMinutes());
+                if (!startAt.isAfter(now)) {
+                    throw new PortalException("Alle Termine eines Regelkontingents müssen in der Zukunft liegen.");
+                }
+                validateUnambiguousBusinessTime(startAt, endAt);
+                candidates.add(new RecurringCandidate(++sequence, startAt, endAt));
+            }
+        }
+        return candidates;
+    }
+
+    private void validateUnambiguousBusinessTime(LocalDateTime startAt, LocalDateTime endAt) {
+        List<ZoneOffset> startOffsets = AppConfig.BUSINESS_TIME_ZONE.getRules().getValidOffsets(startAt);
+        List<ZoneOffset> endOffsets = AppConfig.BUSINESS_TIME_ZONE.getRules().getValidOffsets(endAt);
+        if (startOffsets.size() != 1 || endOffsets.size() != 1
+                || !startOffsets.getFirst().equals(endOffsets.getFirst())) {
+            throw new PortalException(
+                    "Das Regelkontingent berührt eine Zeitumstellung. Bitte wählen Sie eine andere Uhrzeit.");
+        }
+    }
+
     private record StaffDemandKey(
             Specialty specialty, AppointmentType appointmentType, String postalCode) {
+    }
+
+    private record RecurringCandidate(int sequence, LocalDateTime startAt, LocalDateTime endAt) {
+
+        private int durationMinutes() {
+            return Math.toIntExact(Duration.between(startAt, endAt).toMinutes());
+        }
+    }
+
+    private record RecurringConflictSources(
+            List<AppointmentSlot> slots,
+            List<PracticeAppointment> practiceAppointments) {
+
+        private RecurringConflictSources {
+            slots = List.copyOf(slots);
+            practiceAppointments = List.copyOf(practiceAppointments);
+        }
+    }
+
+    private record ExistingRecurringConflict(
+            UUID id,
+            RecurringSlotConflictKind kind,
+            LocalDateTime startsAt,
+            int durationMinutes,
+            String patientReference,
+            boolean deletable,
+            AppointmentSlot slot) {
+    }
+
+    private record CandidateConflict(
+            RecurringCandidate candidate,
+            List<ExistingRecurringConflict> items) {
+
+        private CandidateConflict {
+            items = List.copyOf(items);
+        }
+
+        private boolean isEmpty() {
+            return items.isEmpty();
+        }
+
+        private boolean replacementAllowed() {
+            return !items.isEmpty() && items.stream().allMatch(ExistingRecurringConflict::deletable);
+        }
+
+        private Set<UUID> deletableSlotIds() {
+            return items.stream()
+                    .filter(ExistingRecurringConflict::deletable)
+                    .map(ExistingRecurringConflict::id)
+                    .collect(Collectors.toUnmodifiableSet());
+        }
+    }
+
+    private record TimeRange(LocalDateTime startAt, LocalDateTime endAt) {
+
+        private TimeRange {
+            if (!endAt.isAfter(startAt)) {
+                throw new IllegalArgumentException("endAt must be after startAt");
+            }
+        }
+
+        private static TimeRange of(LocalDateTime startAt, int durationMinutes) {
+            return new TimeRange(startAt, startAt.plusMinutes(durationMinutes));
+        }
+
+        private boolean overlaps(TimeRange other) {
+            return startAt.isBefore(other.endAt) && endAt.isAfter(other.startAt);
+        }
     }
 }

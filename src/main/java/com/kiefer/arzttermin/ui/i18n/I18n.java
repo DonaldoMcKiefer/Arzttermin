@@ -20,6 +20,8 @@ public final class I18n {
             "i18n.patient",
             "i18n.practice",
             "i18n.staff");
+    private static final ResourceBundle.Control NO_DEFAULT_LOCALE_FALLBACK =
+            ResourceBundle.Control.getNoFallbackControl(ResourceBundle.Control.FORMAT_PROPERTIES);
     private static final List<SupportedLanguage> INTERFACE_LANGUAGES = List.of(
             SupportedLanguage.GERMAN,
             SupportedLanguage.ENGLISH,
@@ -113,7 +115,8 @@ public final class I18n {
     private static String findPattern(String key, Locale locale) {
         for (String bundleName : BUNDLE_NAMES) {
             try {
-                ResourceBundle bundle = ResourceBundle.getBundle(bundleName, locale);
+                ResourceBundle bundle = ResourceBundle.getBundle(
+                        bundleName, locale, NO_DEFAULT_LOCALE_FALLBACK);
                 if (bundle.containsKey(key)) {
                     return bundle.getString(key);
                 }

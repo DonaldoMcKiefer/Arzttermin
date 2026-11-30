@@ -16,13 +16,8 @@ public class BrandLogo extends Div {
         Div mark = new Div("+");
         mark.addClassName("brand-mark");
 
-        Span name = new Span();
+        Span name = new Span(NAME);
         name.addClassName("brand-name");
-        Span main = new Span("arzttermin");
-        main.addClassName("brand-name-main");
-        Span help = new Span(".help");
-        help.addClassName("brand-name-help");
-        name.add(main, help);
 
         add(mark, name);
     }

@@ -68,7 +68,10 @@ h2 {
 
 .brand-lockup {
     display: flex;
+    flex: 0 0 auto;
+    flex-wrap: nowrap;
     align-items: center;
+    min-width: max-content;
     gap: 0.65rem;
 }
 
@@ -87,25 +90,12 @@ h2 {
 }
 
 .brand-name {
-    display: inline-flex;
-    align-items: baseline;
+    display: inline-block;
     white-space: nowrap;
     color: #123f3c;
     font-size: 1.15rem;
     font-weight: 800;
     letter-spacing: -0.02em;
-}
-
-.brand-name-help {
-    margin-inline-start: 0.08rem;
-    padding: 0.06rem 0.32rem 0.1rem;
-    border: 1px solid rgb(8 115 109 / 16%);
-    border-radius: 0.42rem;
-    color: #075f5a;
-    background: #e7f6f3;
-    font-size: 0.82em;
-    font-weight: 850;
-    letter-spacing: 0;
 }
 
 .status-badge {

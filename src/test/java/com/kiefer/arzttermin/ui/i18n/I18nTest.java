@@ -63,6 +63,21 @@ class I18nTest {
         assertThat(I18n.sessionLanguage(ui)).isEqualTo(SupportedLanguage.ENGLISH);
     }
 
+    @Test
+    void germanBaseBundleDoesNotFallBackToEnglishJvmLocale() {
+        Locale previousDefault = Locale.getDefault();
+        try {
+            Locale.setDefault(Locale.ENGLISH);
+
+            assertThat(I18n.translate("landing.hero.title", Locale.GERMAN))
+                    .isEqualTo("Freie Arzttermine finden die Menschen, die sie brauchen.");
+            assertThat(I18n.translate("landing.nav.login", Locale.GERMAN))
+                    .isEqualTo("Anmelden");
+        } finally {
+            Locale.setDefault(previousDefault);
+        }
+    }
+
     private UI uiWithLanguage(String storedLanguage, Locale uiLocale) {
         UI ui = mock(UI.class);
         VaadinSession session = mock(VaadinSession.class);

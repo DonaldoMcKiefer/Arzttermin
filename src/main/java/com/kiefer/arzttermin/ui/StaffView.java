@@ -2,12 +2,19 @@ package com.kiefer.arzttermin.ui;
 
 import com.kiefer.arzttermin.domain.ContactChannel;
 import com.kiefer.arzttermin.domain.ContactResponse;
+import com.kiefer.arzttermin.domain.PvsIntegrationMode;
+import com.kiefer.arzttermin.domain.PvsIntegrationStatus;
+import com.kiefer.arzttermin.domain.PvsProvider;
+import com.kiefer.arzttermin.domain.PvsSyncRunStatus;
 import com.kiefer.arzttermin.service.PortalException;
 import com.kiefer.arzttermin.service.PortalWorkflowService;
 import com.kiefer.arzttermin.service.SessionAuditService;
 import com.kiefer.arzttermin.service.dto.ContactCommand;
 import com.kiefer.arzttermin.service.dto.PortalViews;
 import com.kiefer.arzttermin.service.dto.SessionAuditView;
+import com.kiefer.arzttermin.service.pvs.PvsIntegrationService;
+import com.kiefer.arzttermin.service.pvs.dto.PvsIntegrationAdminView;
+import com.kiefer.arzttermin.service.pvs.dto.PvsSyncReceipt;
 import com.kiefer.arzttermin.ui.component.StatusBadge;
 import com.kiefer.arzttermin.ui.i18n.I18n;
 import com.vaadin.flow.component.Composite;
@@ -48,39 +55,58 @@ import java.util.UUID;
 public class StaffView extends Composite<Div> implements HasDynamicTitle {
 
     private static final int SESSION_PAGE_SIZE = 20;
+    private static final int PVS_PAGE_SIZE = 20;
 
     private final PortalWorkflowService service;
     private final SessionAuditService sessionAuditService;
+    private final PvsIntegrationService pvsIntegrationService;
     private final Grid<PortalViews.StaffDemandView> demandGrid =
             new Grid<>(PortalViews.StaffDemandView.class, false);
     private final Grid<PortalViews.StaffRequestView> grid = new Grid<>(PortalViews.StaffRequestView.class, false);
     private final Grid<SessionAuditView> sessionGrid = new Grid<>(SessionAuditView.class, false);
+    private final Grid<PvsIntegrationAdminView> pvsIntegrationGrid =
+            new Grid<>(PvsIntegrationAdminView.class, false);
     private final Div detail = new Div();
     private final Div searchWorkspace = new Div();
     private final Div sessionWorkspace = new Div();
+    private final Div pvsWorkspace = new Div();
     private final Div sessionEmptyState = new Div();
     private final Div sessionPagination = new Div();
     private final Span sessionPageLabel = new Span();
     private final Button previousSessionPage = new Button();
     private final Button nextSessionPage = new Button();
+    private final Div pvsEmptyState = new Div();
+    private final Div pvsPagination = new Div();
+    private final Span pvsPageLabel = new Span();
+    private final Button previousPvsPage = new Button();
+    private final Button nextPvsPage = new Button();
     private UUID selectedRequestId;
     private int sessionPageIndex;
+    private int pvsPageIndex;
 
-    public StaffView(PortalWorkflowService service, SessionAuditService sessionAuditService) {
+    public StaffView(
+            PortalWorkflowService service,
+            SessionAuditService sessionAuditService,
+            PvsIntegrationService pvsIntegrationService) {
         this.service = service;
         this.sessionAuditService = sessionAuditService;
+        this.pvsIntegrationService = pvsIntegrationService;
         Div page = getContent();
         page.addClassNames("content-page", "workspace-page");
         detail.addClassName("workspace-detail");
         configureDemandGrid();
         configureGrid();
         configureSessionGrid();
+        configurePvsIntegrationGrid();
         searchWorkspace.addClassName("staff-tab-content");
         searchWorkspace.add(demandCockpit(), worklist(), detail);
         sessionWorkspace.addClassName("staff-tab-content");
         sessionWorkspace.add(sessionLog());
         sessionWorkspace.setVisible(false);
-        page.add(header(), workspaceTabs(), searchWorkspace, sessionWorkspace);
+        pvsWorkspace.addClassName("staff-tab-content");
+        pvsWorkspace.add(pvsIntegrationManagement());
+        pvsWorkspace.setVisible(false);
+        page.add(header(), workspaceTabs(), searchWorkspace, sessionWorkspace, pvsWorkspace);
         refresh();
     }
 
@@ -103,16 +129,22 @@ public class StaffView extends Composite<Div> implements HasDynamicTitle {
     private Tabs workspaceTabs() {
         Tab searches = new Tab(I18n.t("staff.tabs.searches"));
         Tab sessions = new Tab(I18n.t("staff.tabs.sessions"));
-        Tabs tabs = new Tabs(searches, sessions);
+        Tab pvsIntegrations = new Tab(I18n.t("staff.tabs.pvs"));
+        Tabs tabs = new Tabs(searches, sessions, pvsIntegrations);
         tabs.addClassName("staff-workspace-tabs");
         tabs.setWidthFull();
         tabs.addSelectedChangeListener(event -> {
             boolean showSessions = event.getSelectedTab() == sessions;
-            searchWorkspace.setVisible(!showSessions);
+            boolean showPvsIntegrations = event.getSelectedTab() == pvsIntegrations;
+            searchWorkspace.setVisible(!showSessions && !showPvsIntegrations);
             sessionWorkspace.setVisible(showSessions);
+            pvsWorkspace.setVisible(showPvsIntegrations);
             if (showSessions) {
                 sessionPageIndex = 0;
                 refreshSessions();
+            } else if (showPvsIntegrations) {
+                pvsPageIndex = 0;
+                refreshPvsIntegrations();
             }
         });
         return tabs;
@@ -247,6 +279,341 @@ public class StaffView extends Composite<Div> implements HasDynamicTitle {
         sessionGrid.addClassNames("workspace-grid", "session-audit-grid");
         sessionGrid.setPageSize(SESSION_PAGE_SIZE);
         sessionGrid.getElement().setAttribute("aria-label", I18n.t("staff.sessions.title"));
+    }
+
+    private Div pvsIntegrationManagement() {
+        Button refresh = new Button(
+                I18n.t("staff.pvs.refresh"),
+                VaadinIcon.REFRESH.create(),
+                event -> refreshPvsIntegrations());
+        refresh.addClassName("pvs-admin-refresh");
+        refresh.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
+
+        Div copy = new Div(
+                new H2(I18n.t("staff.pvs.title")),
+                new Paragraph(I18n.t("staff.pvs.intro")));
+        copy.getComponentAt(1).addClassName("muted");
+        Div heading = new Div(copy, refresh);
+        heading.addClassName("panel-heading");
+
+        pvsEmptyState.add(
+                VaadinIcon.EXCHANGE.create(),
+                new Div(
+                        strong(I18n.t("staff.pvs.empty.title")),
+                        new Paragraph(I18n.t("staff.pvs.empty.body"))));
+        pvsEmptyState.addClassName("empty-state");
+        pvsEmptyState.setVisible(false);
+
+        previousPvsPage.setText(I18n.t("staff.pvs.pagination.previous"));
+        previousPvsPage.addClassName("pvs-page-previous");
+        previousPvsPage.addClickListener(event -> changePvsPage(-1));
+        previousPvsPage.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
+        nextPvsPage.setText(I18n.t("staff.pvs.pagination.next"));
+        nextPvsPage.addClassName("pvs-page-next");
+        nextPvsPage.addClickListener(event -> changePvsPage(1));
+        nextPvsPage.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
+        pvsPageLabel.addClassName("pvs-page-label");
+        pvsPagination.add(previousPvsPage, pvsPageLabel, nextPvsPage);
+        pvsPagination.addClassNames("session-pagination", "pvs-admin-pagination");
+        previousPvsPage.addClassName("session-page-previous");
+        nextPvsPage.addClassName("session-page-next");
+        pvsPageLabel.addClassName("session-page-label");
+        pvsPagination.setVisible(false);
+
+        Div panel = new Div(heading, pvsIntegrationGrid, pvsEmptyState, pvsPagination);
+        panel.addClassNames("workspace-card", "pvs-admin-card");
+        return panel;
+    }
+
+    private void configurePvsIntegrationGrid() {
+        pvsIntegrationGrid.addColumn(new ComponentRenderer<>(item -> {
+            Div practice = new Div(strong(item.practiceName()), new Span(item.practiceUsername()));
+            practice.getComponentAt(1).addClassName("muted");
+            return practice;
+        })).setHeader(I18n.t("staff.pvs.column.practice")).setAutoWidth(true).setFlexGrow(1);
+        pvsIntegrationGrid.addColumn(item -> pvsProviderLabel(item.provider()))
+                .setHeader(I18n.t("staff.pvs.column.provider")).setAutoWidth(true).setFlexGrow(0);
+        pvsIntegrationGrid.addColumn(item -> pvsModeLabel(item.mode()))
+                .setHeader(I18n.t("staff.pvs.column.mode")).setAutoWidth(true).setFlexGrow(0);
+        pvsIntegrationGrid.addColumn(new ComponentRenderer<>(item -> pvsStatusBadge(item.status())))
+                .setHeader(I18n.t("staff.pvs.column.status")).setAutoWidth(true).setFlexGrow(0);
+        pvsIntegrationGrid.addColumn(item -> UiFormat.dateTime(item.requestedAt()))
+                .setHeader(I18n.t("staff.pvs.column.requested")).setAutoWidth(true).setFlexGrow(0);
+        pvsIntegrationGrid.addColumn(item -> UiFormat.dateTime(item.activatedAt()))
+                .setHeader(I18n.t("staff.pvs.column.activated")).setAutoWidth(true).setFlexGrow(0);
+        pvsIntegrationGrid.addColumn(new ComponentRenderer<>(this::pvsLastSync))
+                .setHeader(I18n.t("staff.pvs.column.lastSync")).setAutoWidth(true).setFlexGrow(0);
+        pvsIntegrationGrid.addColumn(new ComponentRenderer<>(this::pvsIntegrationActions))
+                .setHeader(I18n.t("staff.pvs.column.actions")).setAutoWidth(true).setFlexGrow(0);
+        pvsIntegrationGrid.addClassNames("workspace-grid", "pvs-admin-grid");
+        pvsIntegrationGrid.setPageSize(PVS_PAGE_SIZE);
+        pvsIntegrationGrid.getElement().setAttribute("aria-label", I18n.t("staff.pvs.title"));
+    }
+
+    private Div pvsLastSync(PvsIntegrationAdminView integration) {
+        Div content = new Div();
+        content.addClassName("pvs-last-sync");
+        if (integration.lastSyncAt() == null) {
+            content.add(new Span(I18n.t("staff.pvs.lastSync.never")));
+            return content;
+        }
+        content.add(new Span(UiFormat.dateTime(integration.lastSyncAt())));
+        if (integration.lastSyncStatus() != null) {
+            content.add(pvsSyncStatusBadge(integration.lastSyncStatus()));
+        }
+        if (integration.lastSyncMessage() != null && !integration.lastSyncMessage().isBlank()) {
+            Span message = new Span(integration.lastSyncMessage());
+            message.addClassName("pvs-last-sync-message");
+            message.getElement().setAttribute("title", integration.lastSyncMessage());
+            content.add(message);
+        }
+        return content;
+    }
+
+    Div pvsIntegrationActions(PvsIntegrationAdminView integration) {
+        Div actions = new Div();
+        actions.addClassName("pvs-admin-actions");
+        if (integration.canActivate()) {
+            Button activate = new Button(
+                    I18n.t("staff.pvs.action.activate"),
+                    event -> openPvsActivationDialog(integration));
+            activate.addClassName("pvs-activate-integration");
+            activate.setAriaLabel(I18n.t(
+                    "staff.pvs.action.activateAria", integration.practiceName()));
+            activate.addThemeVariants(ButtonVariant.LUMO_PRIMARY, ButtonVariant.LUMO_SMALL);
+            actions.add(activate);
+        }
+        if (integration.canSynchronize()) {
+            Button synchronize = new Button(
+                    I18n.t("staff.pvs.action.sync"),
+                    VaadinIcon.REFRESH.create(),
+                    event -> synchronizePvsIntegration(integration.id()));
+            synchronize.addClassName("pvs-sync-integration");
+            synchronize.setAriaLabel(I18n.t(
+                    "staff.pvs.action.syncAria", integration.practiceName()));
+            synchronize.addThemeVariants(ButtonVariant.LUMO_TERTIARY, ButtonVariant.LUMO_SMALL);
+            actions.add(synchronize);
+        }
+        if (integration.canSwitchToLive()) {
+            Button switchToLive = new Button(
+                    I18n.t("staff.pvs.action.switchToLive"),
+                    VaadinIcon.POWER_OFF.create(),
+                    event -> openPvsLiveSwitchDialog(integration));
+            switchToLive.addClassName("pvs-switch-live");
+            switchToLive.setAriaLabel(I18n.t(
+                    "staff.pvs.action.switchToLiveAria", integration.practiceName()));
+            switchToLive.addThemeVariants(ButtonVariant.LUMO_TERTIARY, ButtonVariant.LUMO_SMALL);
+            actions.add(switchToLive);
+        }
+        if (actions.getChildren().findAny().isEmpty()) {
+            actions.add(new Span("–"));
+        }
+        return actions;
+    }
+
+    Dialog openPvsActivationDialog(PvsIntegrationAdminView integration) {
+        Dialog dialog = new Dialog();
+        dialog.setHeaderTitle(I18n.t("staff.pvs.activate.title"));
+        dialog.setWidth("min(38rem, calc(100vw - 2rem))");
+        Paragraph body = new Paragraph(I18n.t("staff.pvs.activate.body", integration.practiceName()));
+        body.addClassName("dialog-intro");
+        Div security = new Div(
+                VaadinIcon.LOCK.create(),
+                new Paragraph(I18n.t("staff.pvs.activate.security")));
+        security.addClassName("notice-card");
+        dialog.add(body, security);
+
+        TextField externalReference = null;
+        if (integration.mode() == PvsIntegrationMode.LIVE) {
+            externalReference = new TextField(I18n.t("staff.pvs.activate.reference"));
+            externalReference.setHelperText(I18n.t("staff.pvs.activate.reference.helper"));
+            externalReference.setRequiredIndicatorVisible(true);
+            externalReference.setMaxLength(160);
+            externalReference.setWidthFull();
+            externalReference.addClassName("pvs-external-reference");
+            if (integration.externalPracticeReference() != null) {
+                externalReference.setValue(integration.externalPracticeReference());
+            }
+            dialog.add(externalReference);
+        }
+
+        TextField referenceField = externalReference;
+        Button cancel = new Button(I18n.t("staff.pvs.activate.cancel"), event -> dialog.close());
+        Button activate = new Button(I18n.t("staff.pvs.activate.confirm"), event -> {
+            String reference = referenceField == null ? null : referenceField.getValue();
+            if (referenceField != null && (reference == null || reference.isBlank())) {
+                referenceField.setInvalid(true);
+                referenceField.setErrorMessage(I18n.t("staff.pvs.activate.reference.required"));
+                referenceField.focus();
+                return;
+            }
+            if (activatePvsIntegration(integration, reference)) {
+                dialog.close();
+            }
+        });
+        activate.addClassName("pvs-confirm-activation");
+        activate.setAriaLabel(I18n.t(
+                "staff.pvs.action.activateAria", integration.practiceName()));
+        activate.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
+        dialog.getFooter().add(cancel, activate);
+        dialog.open();
+        if (referenceField != null) {
+            referenceField.focus();
+        }
+        return dialog;
+    }
+
+    Dialog openPvsLiveSwitchDialog(PvsIntegrationAdminView integration) {
+        Dialog dialog = new Dialog();
+        dialog.setHeaderTitle(I18n.t("staff.pvs.switchToLive.title"));
+        dialog.setWidth("min(38rem, calc(100vw - 2rem))");
+        Paragraph body = new Paragraph(I18n.t(
+                "staff.pvs.switchToLive.body", integration.practiceName()));
+        body.addClassName("dialog-intro");
+        Div security = new Div(
+                VaadinIcon.LOCK.create(),
+                new Paragraph(I18n.t("staff.pvs.activate.security")));
+        security.addClassName("notice-card");
+        TextField externalReference = new TextField(I18n.t("staff.pvs.activate.reference"));
+        externalReference.setHelperText(I18n.t("staff.pvs.activate.reference.helper"));
+        externalReference.setRequiredIndicatorVisible(true);
+        externalReference.setMaxLength(160);
+        externalReference.setWidthFull();
+        externalReference.addClassName("pvs-external-reference");
+        dialog.add(body, security, externalReference);
+
+        Button cancel = new Button(I18n.t("staff.pvs.activate.cancel"), event -> dialog.close());
+        Button confirm = new Button(I18n.t("staff.pvs.switchToLive.confirm"), event -> {
+            String reference = externalReference.getValue();
+            if (reference == null || reference.isBlank()) {
+                externalReference.setInvalid(true);
+                externalReference.setErrorMessage(I18n.t("staff.pvs.activate.reference.required"));
+                externalReference.focus();
+                return;
+            }
+            if (switchPvsIntegrationToLive(integration.id(), reference)) {
+                dialog.close();
+            }
+        });
+        confirm.addClassName("pvs-confirm-live-switch");
+        confirm.setAriaLabel(I18n.t(
+                "staff.pvs.action.switchToLiveAria", integration.practiceName()));
+        confirm.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
+        dialog.getFooter().add(cancel, confirm);
+        dialog.open();
+        externalReference.focus();
+        return dialog;
+    }
+
+    boolean activatePvsIntegration(PvsIntegrationAdminView integration, String externalReference) {
+        try {
+            if (integration.mode() == PvsIntegrationMode.LIVE) {
+                pvsIntegrationService.activate(integration.id(), externalReference);
+            } else {
+                pvsIntegrationService.activate(integration.id());
+            }
+            refreshPvsIntegrations();
+            success(I18n.t("staff.pvs.activate.success"));
+            return true;
+        } catch (RuntimeException exception) {
+            error(I18n.userMessage(exception));
+            return false;
+        }
+    }
+
+    boolean switchPvsIntegrationToLive(UUID integrationId, String externalReference) {
+        try {
+            pvsIntegrationService.switchToLive(integrationId, externalReference);
+            refreshPvsIntegrations();
+            success(I18n.t("staff.pvs.switchToLive.success"));
+            return true;
+        } catch (RuntimeException exception) {
+            error(I18n.userMessage(exception));
+            return false;
+        }
+    }
+
+    boolean synchronizePvsIntegration(UUID integrationId) {
+        try {
+            PvsSyncReceipt receipt = pvsIntegrationService.synchronize(integrationId);
+            refreshPvsIntegrations();
+            if (receipt.status() == PvsSyncRunStatus.SUCCEEDED) {
+                success(I18n.t("staff.pvs.sync.success"));
+                return true;
+            } else {
+                error(I18n.t("staff.pvs.sync.failed"));
+                return false;
+            }
+        } catch (RuntimeException exception) {
+            error(I18n.userMessage(exception));
+            return false;
+        }
+    }
+
+    private void refreshPvsIntegrations() {
+        try {
+            Page<PvsIntegrationAdminView> integrations = pvsIntegrationService.findIntegrations(
+                    PageRequest.of(pvsPageIndex, PVS_PAGE_SIZE));
+            if (pvsPageIndex > 0 && integrations.getTotalPages() <= pvsPageIndex) {
+                pvsPageIndex = Math.max(0, integrations.getTotalPages() - 1);
+                integrations = pvsIntegrationService.findIntegrations(
+                        PageRequest.of(pvsPageIndex, PVS_PAGE_SIZE));
+            }
+            pvsIntegrationGrid.setItems(integrations.getContent());
+            boolean empty = integrations.getTotalElements() == 0;
+            pvsIntegrationGrid.setVisible(!empty);
+            pvsEmptyState.setVisible(empty);
+            pvsPagination.setVisible(!empty);
+            int totalPages = Math.max(1, integrations.getTotalPages());
+            pvsPageLabel.setText(I18n.t(
+                    "staff.pvs.pagination",
+                    pvsPageIndex + 1,
+                    totalPages,
+                    integrations.getTotalElements()));
+            previousPvsPage.setEnabled(integrations.hasPrevious());
+            nextPvsPage.setEnabled(integrations.hasNext());
+        } catch (RuntimeException exception) {
+            error(I18n.userMessage(exception));
+        }
+    }
+
+    private void changePvsPage(int delta) {
+        pvsPageIndex = Math.max(0, pvsPageIndex + delta);
+        refreshPvsIntegrations();
+    }
+
+    private String pvsProviderLabel(PvsProvider provider) {
+        return I18n.t(provider == PvsProvider.MEDATIXX_HEALTHHUB
+                ? "staff.pvs.provider.medatixx"
+                : "staff.pvs.provider.tomedo");
+    }
+
+    private String pvsModeLabel(PvsIntegrationMode mode) {
+        return I18n.t(mode == PvsIntegrationMode.SIMULATION
+                ? "staff.pvs.mode.simulation"
+                : "staff.pvs.mode.live");
+    }
+
+    private StatusBadge pvsStatusBadge(PvsIntegrationStatus status) {
+        return switch (status) {
+            case PENDING_APPROVAL -> StatusBadge.of(
+                    I18n.t("staff.pvs.status.pending"), StatusBadge.Tone.WARNING);
+            case ACTIVE -> StatusBadge.of(
+                    I18n.t("staff.pvs.status.active"), StatusBadge.Tone.SUCCESS);
+            case SUSPENDED -> StatusBadge.of(
+                    I18n.t("staff.pvs.status.suspended"), StatusBadge.Tone.NEUTRAL);
+        };
+    }
+
+    private StatusBadge pvsSyncStatusBadge(PvsSyncRunStatus status) {
+        return switch (status) {
+            case RUNNING -> StatusBadge.of(
+                    I18n.t("staff.pvs.syncStatus.running"), StatusBadge.Tone.INFO);
+            case SUCCEEDED -> StatusBadge.of(
+                    I18n.t("staff.pvs.syncStatus.succeeded"), StatusBadge.Tone.SUCCESS);
+            case FAILED -> StatusBadge.of(
+                    I18n.t("staff.pvs.syncStatus.failed"), StatusBadge.Tone.DANGER);
+        };
     }
 
     private void refresh() {

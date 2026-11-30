@@ -1,6 +1,7 @@
 package com.kiefer.arzttermin.repository;
 
 import com.kiefer.arzttermin.domain.PracticeAppointment;
+import com.kiefer.arzttermin.domain.PvsProvider;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -21,6 +22,19 @@ public interface PracticeAppointmentRepository extends JpaRepository<PracticeApp
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select appointment from PracticeAppointment appointment where appointment.id = :id")
     Optional<PracticeAppointment> findByIdForUpdate(@Param("id") UUID id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select appointment
+            from PracticeAppointment appointment
+            where appointment.practice.id = :practiceId
+              and appointment.pvsProvider = :provider
+              and appointment.pvsExternalAppointmentId = :externalAppointmentId
+            """)
+    Optional<PracticeAppointment> findPvsAppointmentForUpdate(
+            @Param("practiceId") UUID practiceId,
+            @Param("provider") PvsProvider provider,
+            @Param("externalAppointmentId") String externalAppointmentId);
 
     @Query("""
             select appointment

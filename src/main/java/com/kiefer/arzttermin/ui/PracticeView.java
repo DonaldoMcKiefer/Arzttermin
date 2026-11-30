@@ -3,6 +3,9 @@ package com.kiefer.arzttermin.ui;
 import com.kiefer.arzttermin.domain.*;
 import com.kiefer.arzttermin.service.PortalException;
 import com.kiefer.arzttermin.service.PortalWorkflowService;
+import com.kiefer.arzttermin.service.pvs.PvsIntegrationService;
+import com.kiefer.arzttermin.service.pvs.dto.PvsIntegrationView;
+import com.kiefer.arzttermin.service.pvs.dto.PvsSyncReceipt;
 import com.kiefer.arzttermin.service.dto.PortalViews;
 import com.kiefer.arzttermin.service.dto.PracticeAppointmentCommand;
 import com.kiefer.arzttermin.service.dto.PracticeDoctorCommand;
@@ -63,6 +66,7 @@ import java.util.UUID;
 public class PracticeView extends Composite<Div> implements HasDynamicTitle {
 
     private final PortalWorkflowService service;
+    private final PvsIntegrationService pvsIntegrationService;
     private final Grid<PortalViews.PracticeAppointmentView> appointmentGrid =
             new Grid<>(PortalViews.PracticeAppointmentView.class, false);
     private final Grid<PortalViews.RecurringSlotQuotaView> quotaGrid =
@@ -73,16 +77,19 @@ public class PracticeView extends Composite<Div> implements HasDynamicTitle {
     private final Div demandNotice = new Div();
     private final Div detail = new Div();
     private final Div resourcesContent = new Div();
+    private final Div pvsIntegrationContent = new Div();
     private final MultiSelectComboBox<SupportedLanguage> treatmentLanguages = new MultiSelectComboBox<>();
     private PortalViews.PracticeResourcesView practiceResources;
     private UUID selectedAppointmentId;
     private UUID selectedSlotId;
 
-    public PracticeView(PortalWorkflowService service) {
+    public PracticeView(PortalWorkflowService service, PvsIntegrationService pvsIntegrationService) {
         this.service = service;
+        this.pvsIntegrationService = pvsIntegrationService;
         Div page = getContent();
         page.addClassNames("content-page", "workspace-page");
-        page.add(header(), demandNotice, languageProfile(), practiceResourcesPanel(), calendarNotice(), recurringQuotasPanel(),
+        page.add(header(), demandNotice, languageProfile(), practiceResourcesPanel(), pvsIntegrationPanel(),
+                calendarNotice(), recurringQuotasPanel(),
                 appointmentsPanel(), appointmentDetail, slotsPanel(), detail);
         demandNotice.addClassNames("notice-card", "practice-demand-card");
         appointmentDetail.addClassName("workspace-detail");
@@ -162,6 +169,189 @@ public class PracticeView extends Composite<Div> implements HasDynamicTitle {
                 .set("gap", "var(--lumo-space-m)");
         panel.add(copy, resourcesContent);
         return panel;
+    }
+
+    private Div pvsIntegrationPanel() {
+        Div panel = new Div();
+        panel.addClassNames("workspace-card", "pvs-integration-card");
+        Div copy = new Div(new H2(I18n.t("practice.pvs.title")),
+                new Paragraph(I18n.t("practice.pvs.intro")));
+        copy.getComponentAt(1).addClassName("muted");
+        pvsIntegrationContent.addClassName("pvs-integration-content");
+        panel.add(copy, pvsIntegrationContent);
+        return panel;
+    }
+
+    private void refreshPvsIntegration() {
+        pvsIntegrationContent.removeAll();
+        pvsIntegrationService.ownIntegration()
+                .ifPresentOrElse(this::renderPvsIntegration, this::renderPvsRequest);
+    }
+
+    private void renderPvsRequest() {
+        Div summary = new Div(
+                meta(I18n.t("practice.pvs.mode.label"), I18n.t("practice.pvs.mode.notConfigured")),
+                meta(I18n.t("practice.pvs.status.label"), I18n.t("practice.pvs.status.notRequested")));
+        summary.addClassName("pvs-integration-summary");
+
+        ComboBox<PvsProvider> provider = new ComboBox<>(I18n.t("practice.pvs.provider.label"));
+        provider.setItems(PvsProvider.values());
+        provider.setItemLabelGenerator(this::pvsProviderLabel);
+        provider.setPlaceholder(I18n.t("practice.pvs.provider.placeholder"));
+        provider.setRequiredIndicatorVisible(true);
+        provider.addClassName("pvs-provider-select");
+
+        Button request = new Button(I18n.t("practice.pvs.request"), VaadinIcon.LOCK.create(), event -> {
+            if (provider.getValue() == null) {
+                error(I18n.t("practice.pvs.validation.provider"));
+                provider.focus();
+                return;
+            }
+            requestPvsActivation(provider.getValue());
+        });
+        request.addClassName("pvs-request-activation");
+        request.setAriaLabel(I18n.t("practice.pvs.request"));
+        request.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
+        Div setup = new Div(provider, request);
+        setup.addClassName("pvs-integration-setup");
+        pvsIntegrationContent.add(summary, setup, pvsAdminNotice());
+    }
+
+    private void renderPvsIntegration(PvsIntegrationView integration) {
+        Div summary = new Div(
+                meta(I18n.t("practice.pvs.provider.label"), pvsProviderLabel(integration.provider())),
+                meta(I18n.t("practice.pvs.mode.label"), pvsModeLabel(integration.mode())),
+                pvsStatusMeta(integration));
+        if (integration.activatedAt() != null || integration.lastSyncAt() != null) {
+            summary.add(meta(I18n.t("practice.pvs.lastSync.label"), integration.lastSyncAt() == null
+                    ? I18n.t("practice.pvs.lastSync.never")
+                    : UiFormat.dateTime(integration.lastSyncAt())));
+        }
+        if (integration.lastSyncStatus() != null) {
+            Div syncStatus = new Div(
+                    new Span(I18n.t("practice.pvs.lastSyncStatus.label")),
+                    pvsSyncStatusBadge(integration.lastSyncStatus()));
+            syncStatus.addClassName("metadata-item");
+            summary.add(syncStatus);
+        }
+        summary.addClassName("pvs-integration-summary");
+        pvsIntegrationContent.add(summary);
+
+        if (integration.lastSyncStatus() == PvsSyncRunStatus.FAILED) {
+            Div failure = new Div(
+                    VaadinIcon.WARNING.create(),
+                    new Div(
+                            strong(I18n.t("practice.pvs.lastSyncError.title")),
+                            new Paragraph(integration.lastSyncMessage() == null
+                                    ? I18n.t("practice.pvs.sync.failed")
+                                    : integration.lastSyncMessage())));
+            failure.addClassNames("notice-card", "pvs-sync-failure");
+            pvsIntegrationContent.add(failure);
+        }
+
+        switch (integration.status()) {
+            case PENDING_APPROVAL -> pvsIntegrationContent.add(
+                    pvsStateMessage("practice.pvs.pending.title", "practice.pvs.pending.body"),
+                    pvsAdminNotice());
+            case ACTIVE -> {
+                Paragraph active = new Paragraph(I18n.t("practice.pvs.active.body"));
+                active.addClassName("muted");
+                Div actions = new Div();
+                actions.addClassName("pvs-integration-actions");
+                if (integration.canSynchronize()) {
+                    Button synchronize = new Button(
+                            I18n.t("practice.pvs.sync"),
+                            VaadinIcon.REFRESH.create(),
+                            event -> synchronizeOwnPvs());
+                    synchronize.addClassName("pvs-sync-own");
+                    synchronize.setAriaLabel(I18n.t("practice.pvs.sync"));
+                    synchronize.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
+                    actions.add(synchronize);
+                }
+                pvsIntegrationContent.add(active, actions);
+            }
+            case SUSPENDED -> pvsIntegrationContent.add(
+                    pvsStateMessage("practice.pvs.status.suspended", "practice.pvs.suspended.body"));
+        }
+    }
+
+    private Div pvsStatusMeta(PvsIntegrationView integration) {
+        Div item = new Div(new Span(I18n.t("practice.pvs.status.label")), pvsStatusBadge(integration.status()));
+        item.addClassName("metadata-item");
+        return item;
+    }
+
+    private Div pvsStateMessage(String titleKey, String bodyKey) {
+        Div message = new Div(strong(I18n.t(titleKey)), new Paragraph(I18n.t(bodyKey)));
+        message.addClassName("info-block");
+        return message;
+    }
+
+    private Div pvsAdminNotice() {
+        Div notice = new Div(VaadinIcon.SHIELD.create(), new Paragraph(I18n.t("practice.pvs.adminNotice")));
+        notice.addClassNames("notice-card", "pvs-admin-notice");
+        return notice;
+    }
+
+    void requestPvsActivation(PvsProvider provider) {
+        try {
+            pvsIntegrationService.requestActivation(provider);
+            refreshPvsIntegration();
+            success(I18n.t("practice.pvs.request.success"));
+        } catch (RuntimeException exception) {
+            error(I18n.userMessage(exception));
+        }
+    }
+
+    boolean synchronizeOwnPvs() {
+        try {
+            PvsSyncReceipt receipt = pvsIntegrationService.synchronizeOwn();
+            refresh();
+            if (receipt.status() == PvsSyncRunStatus.SUCCEEDED) {
+                success(I18n.t("practice.pvs.sync.success"));
+                return true;
+            } else {
+                error(I18n.t("practice.pvs.sync.failed"));
+                return false;
+            }
+        } catch (RuntimeException exception) {
+            error(I18n.userMessage(exception));
+            return false;
+        }
+    }
+
+    private String pvsProviderLabel(PvsProvider provider) {
+        return I18n.t(provider == PvsProvider.MEDATIXX_HEALTHHUB
+                ? "practice.pvs.provider.medatixx"
+                : "practice.pvs.provider.tomedo");
+    }
+
+    private String pvsModeLabel(PvsIntegrationMode mode) {
+        return I18n.t(mode == PvsIntegrationMode.SIMULATION
+                ? "practice.pvs.mode.simulation"
+                : "practice.pvs.mode.live");
+    }
+
+    private StatusBadge pvsStatusBadge(PvsIntegrationStatus status) {
+        return switch (status) {
+            case PENDING_APPROVAL -> StatusBadge.of(
+                    I18n.t("practice.pvs.status.pending"), StatusBadge.Tone.WARNING);
+            case ACTIVE -> StatusBadge.of(
+                    I18n.t("practice.pvs.status.active"), StatusBadge.Tone.SUCCESS);
+            case SUSPENDED -> StatusBadge.of(
+                    I18n.t("practice.pvs.status.suspended"), StatusBadge.Tone.NEUTRAL);
+        };
+    }
+
+    private StatusBadge pvsSyncStatusBadge(PvsSyncRunStatus status) {
+        return switch (status) {
+            case RUNNING -> StatusBadge.of(
+                    I18n.t("practice.pvs.syncStatus.running"), StatusBadge.Tone.INFO);
+            case SUCCEEDED -> StatusBadge.of(
+                    I18n.t("practice.pvs.syncStatus.succeeded"), StatusBadge.Tone.SUCCESS);
+            case FAILED -> StatusBadge.of(
+                    I18n.t("practice.pvs.syncStatus.failed"), StatusBadge.Tone.DANGER);
+        };
     }
 
     private void refreshPracticeResources() {
@@ -501,6 +691,7 @@ public class PracticeView extends Composite<Div> implements HasDynamicTitle {
 
     private void refresh() {
         refreshPracticeResources();
+        refreshPvsIntegration();
         renderDemandNotice();
         List<PortalViews.RecurringSlotQuotaView> quotas = service.recurringSlotQuotas();
         quotaGrid.setItems(quotas);

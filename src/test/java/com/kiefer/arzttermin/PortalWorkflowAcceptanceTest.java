@@ -18,6 +18,10 @@ import com.kiefer.arzttermin.domain.PatientProfile;
 import com.kiefer.arzttermin.domain.PortalFee;
 import com.kiefer.arzttermin.domain.Practice;
 import com.kiefer.arzttermin.domain.PracticeAppointmentStatus;
+import com.kiefer.arzttermin.domain.PvsIntegrationMode;
+import com.kiefer.arzttermin.domain.PvsIntegrationStatus;
+import com.kiefer.arzttermin.domain.PvsProvider;
+import com.kiefer.arzttermin.domain.PvsSyncRunStatus;
 import com.kiefer.arzttermin.domain.RecurringSlotQuotaStatus;
 import com.kiefer.arzttermin.domain.SearchRequest;
 import com.kiefer.arzttermin.domain.SearchRequestStatus;
@@ -32,12 +36,19 @@ import com.kiefer.arzttermin.repository.BookingRepository;
 import com.kiefer.arzttermin.repository.PatientProfileRepository;
 import com.kiefer.arzttermin.repository.PortalFeeRepository;
 import com.kiefer.arzttermin.repository.PracticeRepository;
+import com.kiefer.arzttermin.repository.PracticePvsIntegrationRepository;
+import com.kiefer.arzttermin.repository.PvsSyncRunRepository;
 import com.kiefer.arzttermin.repository.SearchRequestRepository;
 import com.kiefer.arzttermin.repository.UserSessionAuditRepository;
 import com.kiefer.arzttermin.service.OfferExpiryService;
 import com.kiefer.arzttermin.service.PortalWorkflowService;
 import com.kiefer.arzttermin.service.PortalException;
 import com.kiefer.arzttermin.service.SessionAuditService;
+import com.kiefer.arzttermin.service.pvs.PvsIntegrationService;
+import com.kiefer.arzttermin.service.pvs.PvsIntegrationProperties;
+import com.kiefer.arzttermin.service.pvs.dto.PvsIntegrationAdminView;
+import com.kiefer.arzttermin.service.pvs.dto.PvsIntegrationView;
+import com.kiefer.arzttermin.service.pvs.dto.PvsSyncReceipt;
 import com.kiefer.arzttermin.service.dto.DeactivateRecurringSlotQuotaResult;
 import com.kiefer.arzttermin.service.dto.PracticeDoctorCommand;
 import com.kiefer.arzttermin.service.dto.PracticeAppointmentCommand;
@@ -129,6 +140,18 @@ class PortalWorkflowAcceptanceTest {
     private PracticeRepository practices;
 
     @Autowired
+    private PracticePvsIntegrationRepository pvsIntegrations;
+
+    @Autowired
+    private PvsSyncRunRepository pvsSyncRuns;
+
+    @Autowired
+    private PvsIntegrationService pvsIntegrationService;
+
+    @Autowired
+    private PvsIntegrationProperties pvsIntegrationProperties;
+
+    @Autowired
     private SearchRequestRepository searchRequests;
 
     @Autowired
@@ -161,8 +184,13 @@ class PortalWorkflowAcceptanceTest {
     @BeforeEach
     void cleanDatabase() {
         SecurityContextHolder.clearContext();
+        pvsIntegrationProperties.setLiveEnabled(false);
+        pvsIntegrationProperties.setMedatixxHealthhubEnabled(false);
+        pvsIntegrationProperties.setTomedoProEnabled(false);
         jdbc.execute("""
                 TRUNCATE TABLE
+                    pvs_sync_run,
+                    practice_pvs_integration,
                     user_session_audit,
                     practice_contact,
                     practice_treatment_language,
@@ -190,6 +218,154 @@ class PortalWorkflowAcceptanceTest {
     @AfterEach
     void clearSecurityContext() {
         SecurityContextHolder.clearContext();
+        pvsIntegrationProperties.setLiveEnabled(false);
+        pvsIntegrationProperties.setMedatixxHealthhubEnabled(false);
+        pvsIntegrationProperties.setTomedoProEnabled(false);
+    }
+
+    @Test
+    void pvsActivationIsTenantSafeIdempotentAndAuditsTheThreeMonthSimulation() {
+        Practice practice = savePractice();
+        savePractice("praxis.fremd", "Fremde Praxis", "10999");
+
+        assertThatThrownBy(() -> asPatient(ANNA, () ->
+                pvsIntegrationService.requestActivation(PvsProvider.MEDATIXX_HEALTHHUB)))
+                .isInstanceOf(AccessDeniedException.class);
+
+        PvsIntegrationView requested = asPractice(() ->
+                pvsIntegrationService.requestActivation(PvsProvider.MEDATIXX_HEALTHHUB));
+        PvsIntegrationView repeatedRequest = asPractice(() ->
+                pvsIntegrationService.requestActivation(PvsProvider.MEDATIXX_HEALTHHUB));
+
+        assertThat(requested.status()).isEqualTo(PvsIntegrationStatus.PENDING_APPROVAL);
+        assertThat(requested.mode()).isEqualTo(PvsIntegrationMode.SIMULATION);
+        assertThat(repeatedRequest.id()).isEqualTo(requested.id());
+        assertThat(repeatedRequest.requestedAt()).isEqualTo(requested.requestedAt());
+        assertThat(pvsIntegrations.count()).isOne();
+        assertThatThrownBy(() -> asPractice(() ->
+                pvsIntegrationService.requestActivation(PvsProvider.TOMEDO_PRO)))
+                .isInstanceOf(PortalException.class)
+                .hasMessageContaining("nicht mehr geändert");
+        assertThatThrownBy(() -> asPractice(pvsIntegrationService::synchronizeOwn))
+                .isInstanceOf(PortalException.class)
+                .hasMessageContaining("aktivierte");
+
+        assertThat(runAs("praxis.fremd", "PRACTICE", pvsIntegrationService::ownIntegration))
+                .isEmpty();
+        assertThatThrownBy(() -> runAs(
+                "praxis.fremd", "PRACTICE", pvsIntegrationService::synchronizeOwn))
+                .isInstanceOf(PortalException.class)
+                .hasMessageContaining("noch keine PVS-Schnittstelle");
+        assertThatThrownBy(() -> asPractice(() -> pvsIntegrationService.activate(requested.id())))
+                .isInstanceOf(AccessDeniedException.class);
+
+        Page<PvsIntegrationAdminView> requests = asStaff(() ->
+                pvsIntegrationService.findIntegrations(PageRequest.of(0, 20)));
+        assertThat(requests.getTotalElements()).isOne();
+        assertThat(requests.getContent().getFirst().practiceId()).isEqualTo(practice.getId());
+
+        PvsIntegrationAdminView activated = asStaff(() ->
+                pvsIntegrationService.activate(requested.id()));
+        PvsIntegrationAdminView repeatedActivation = asStaff(() ->
+                pvsIntegrationService.activate(requested.id()));
+
+        assertThat(activated.status()).isEqualTo(PvsIntegrationStatus.ACTIVE);
+        assertThat(activated.externalPracticeReference()).isEqualTo("DEMO-" + practice.getId());
+        assertThat(repeatedActivation.activatedAt()).isEqualTo(activated.activatedAt());
+        assertThat(repeatedActivation.activatedBy()).isEqualTo(activated.activatedBy());
+
+        PvsSyncReceipt receipt = asPractice(pvsIntegrationService::synchronizeOwn);
+
+        assertThat(receipt.status()).isEqualTo(PvsSyncRunStatus.SUCCEEDED);
+        assertThat(receipt.mode()).isEqualTo(PvsIntegrationMode.SIMULATION);
+        assertThat(receipt.importedCount()).isPositive();
+        assertThat(receipt.windowUntil()).isAfter(receipt.windowFrom().plusSeconds(89L * 24 * 3600));
+        assertThat(receipt.windowUntil()).isBefore(receipt.windowFrom().plusSeconds(93L * 24 * 3600));
+        assertThat(asPractice(workflow::practiceAppointments))
+                .hasSize(receipt.importedCount())
+                .allMatch(appointment -> appointment.patientReference().startsWith("PVS-"));
+        assertThat(pvsSyncRuns.count()).isOne();
+        assertThat(pvsSyncRuns.findById(receipt.runId()).orElseThrow().getStatus())
+                .isEqualTo(PvsSyncRunStatus.SUCCEEDED);
+
+        PvsSyncReceipt repeatedSync = asPractice(pvsIntegrationService::synchronizeOwn);
+        assertThat(repeatedSync.status()).isEqualTo(PvsSyncRunStatus.SUCCEEDED);
+        assertThat(repeatedSync.importedCount()).isZero();
+        assertThat(asPractice(workflow::practiceAppointments)).hasSize(receipt.importedCount());
+        assertThat(pvsSyncRuns.count()).isEqualTo(2);
+
+        jdbc.update("""
+                UPDATE pvs_sync_run
+                   SET status = 'RUNNING', completed_at = NULL
+                 WHERE id = ?
+                """, repeatedSync.runId());
+        jdbc.update("""
+                UPDATE practice_pvs_integration
+                   SET last_sync_status = 'RUNNING',
+                       last_sync_started_at = CURRENT_TIMESTAMP - INTERVAL '11 minutes',
+                       last_sync_completed_at = NULL,
+                       last_sync_message = NULL
+                 WHERE id = ?
+                """, requested.id());
+
+        PvsSyncReceipt recoveredSync = asPractice(pvsIntegrationService::synchronizeOwn);
+        assertThat(recoveredSync.status()).isEqualTo(PvsSyncRunStatus.SUCCEEDED);
+        assertThat(pvsSyncRuns.findById(repeatedSync.runId()).orElseThrow().getStatus())
+                .isEqualTo(PvsSyncRunStatus.FAILED);
+        assertThat(pvsSyncRuns.count()).isEqualTo(3);
+
+        pvsIntegrationProperties.setLiveEnabled(true);
+        pvsIntegrationProperties.setMedatixxHealthhubEnabled(true);
+        PvsIntegrationAdminView switchable = asStaff(() ->
+                pvsIntegrationService.findIntegrations(PageRequest.of(0, 20))
+                        .getContent().getFirst());
+        assertThat(switchable.canSwitchToLive()).isTrue();
+        PvsIntegrationAdminView switched = asStaff(() ->
+                pvsIntegrationService.switchToLive(requested.id(), "tenant-live-berlin"));
+        assertThat(switched.mode()).isEqualTo(PvsIntegrationMode.LIVE);
+        assertThat(switched.externalPracticeReference()).isEqualTo("tenant-live-berlin");
+        assertThat(switched.activatedAt()).isEqualTo(activated.activatedAt());
+        assertThat(switched.activatedBy()).isEqualTo(activated.activatedBy());
+
+        List<String> integrationColumns = jdbc.queryForList("""
+                SELECT column_name
+                  FROM information_schema.columns
+                 WHERE table_schema = 'public'
+                   AND table_name = 'practice_pvs_integration'
+                """, String.class);
+        assertThat(integrationColumns)
+                .doesNotContain("password", "client_secret", "access_token", "refresh_token");
+    }
+
+    @Test
+    void livePvsTenantReferenceIsUniqueAndUnconfiguredGatewayFailureRemainsAuditable() {
+        savePractice();
+        savePractice("praxis.fremd", "Fremde Praxis", "10999");
+        pvsIntegrationProperties.setLiveEnabled(true);
+        pvsIntegrationProperties.setMedatixxHealthhubEnabled(true);
+
+        PvsIntegrationView firstRequest = asPractice(() ->
+                pvsIntegrationService.requestActivation(PvsProvider.MEDATIXX_HEALTHHUB));
+        PvsIntegrationView secondRequest = runAs("praxis.fremd", "PRACTICE", () ->
+                pvsIntegrationService.requestActivation(PvsProvider.MEDATIXX_HEALTHHUB));
+
+        PvsIntegrationAdminView firstActivation = asStaff(() ->
+                pvsIntegrationService.activate(firstRequest.id(), "tenant-berlin-42"));
+        assertThat(firstActivation.mode()).isEqualTo(PvsIntegrationMode.LIVE);
+        assertThat(firstActivation.externalPracticeReference()).isEqualTo("tenant-berlin-42");
+        assertThatThrownBy(() -> asStaff(() ->
+                pvsIntegrationService.activate(secondRequest.id(), "tenant-berlin-42")))
+                .isInstanceOf(PortalException.class)
+                .hasMessageContaining("bereits einer anderen Praxis");
+
+        PvsSyncReceipt failed = asPractice(pvsIntegrationService::synchronizeOwn);
+
+        assertThat(failed.status()).isEqualTo(PvsSyncRunStatus.FAILED);
+        assertThat(failed.message()).doesNotContain("token", "secret", "patient");
+        assertThat(pvsSyncRuns.findById(failed.runId()).orElseThrow().getStatus())
+                .isEqualTo(PvsSyncRunStatus.FAILED);
+        assertThat(pvsIntegrations.findByPractice_Username(PRACTICE).orElseThrow().getLastSyncStatus())
+                .isEqualTo(PvsSyncRunStatus.FAILED);
     }
 
     @Test

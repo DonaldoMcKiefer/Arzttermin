@@ -2,6 +2,11 @@ package com.kiefer.arzttermin.ui;
 
 import com.kiefer.arzttermin.domain.AppointmentType;
 import com.kiefer.arzttermin.domain.BillingType;
+import com.kiefer.arzttermin.domain.PvsIntegrationMode;
+import com.kiefer.arzttermin.domain.PvsIntegrationStatus;
+import com.kiefer.arzttermin.domain.PvsProvider;
+import com.kiefer.arzttermin.domain.PvsSyncRunStatus;
+import com.kiefer.arzttermin.domain.PvsSyncTrigger;
 import com.kiefer.arzttermin.domain.RecurringSlotQuotaStatus;
 import com.kiefer.arzttermin.domain.Specialty;
 import com.kiefer.arzttermin.domain.SupportedLanguage;
@@ -14,9 +19,13 @@ import com.kiefer.arzttermin.service.dto.RecurringSlotConflictResolution;
 import com.kiefer.arzttermin.service.dto.RecurringSlotConflictView;
 import com.kiefer.arzttermin.service.dto.RecurringSlotQuotaCommand;
 import com.kiefer.arzttermin.service.dto.RecurringSlotQuotaPreview;
+import com.kiefer.arzttermin.service.pvs.PvsIntegrationService;
+import com.kiefer.arzttermin.service.pvs.dto.PvsIntegrationView;
+import com.kiefer.arzttermin.service.pvs.dto.PvsSyncReceipt;
 import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.UI;
 import com.vaadin.flow.component.button.Button;
+import com.vaadin.flow.component.combobox.ComboBox;
 import com.vaadin.flow.component.dialog.Dialog;
 import com.vaadin.flow.component.grid.Grid;
 import com.vaadin.flow.component.html.Div;
@@ -30,17 +39,20 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class PracticeViewTest {
 
     private final PortalWorkflowService workflow = mock(PortalWorkflowService.class);
+    private final PvsIntegrationService pvsIntegrations = mock(PvsIntegrationService.class);
 
     @AfterEach
     void clearCurrentUi() {
@@ -67,6 +79,70 @@ class PracticeViewTest {
                 .contains("Dr. Miriam Berger")
                 .contains("Behandlungsraum 1")
                 .contains("Hauptstandort");
+    }
+
+    @Test
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    void pvsCardLetsPracticeSelectAProviderAndRequestAdminActivation() {
+        PracticeView view = createView(List.of());
+        Div pvsCard = component(view, Div.class, "pvs-integration-card");
+
+        assertThat(pvsCard.getElement().getTextRecursively())
+                .contains("PVS-Schnittstelle")
+                .contains("Nicht beantragt")
+                .contains("einmalig frei");
+        ComboBox<PvsProvider> provider = (ComboBox) component(
+                pvsCard, ComboBox.class, "pvs-provider-select");
+        provider.setValue(PvsProvider.MEDATIXX_HEALTHHUB);
+
+        component(pvsCard, Button.class, "pvs-request-activation").click();
+
+        verify(pvsIntegrations).requestActivation(PvsProvider.MEDATIXX_HEALTHHUB);
+    }
+
+    @Test
+    void activePvsCardShowsLockedProviderModeAndManualSync() {
+        Instant now = Instant.parse("2026-11-30T10:00:00Z");
+        UUID integrationId = UUID.randomUUID();
+        when(pvsIntegrations.ownIntegration()).thenReturn(Optional.of(new PvsIntegrationView(
+                integrationId,
+                PvsProvider.TOMEDO_PRO,
+                PvsIntegrationStatus.ACTIVE,
+                PvsIntegrationMode.SIMULATION,
+                now.minusSeconds(3600),
+                now.minusSeconds(1800),
+                now,
+                PvsSyncRunStatus.SUCCEEDED,
+                "ok",
+                false,
+                true)));
+        when(pvsIntegrations.synchronizeOwn()).thenReturn(
+                syncReceipt(integrationId, now, PvsSyncRunStatus.SUCCEEDED));
+
+        PracticeView view = createView(List.of());
+        Div pvsCard = component(view, Div.class, "pvs-integration-card");
+
+        assertThat(pvsCard.getElement().getTextRecursively())
+                .contains("tomedo.pro")
+                .contains("Simulation")
+                .contains("Aktiv")
+                .contains("Letzter Sync");
+        assertThat(components(pvsCard, ComboBox.class, "pvs-provider-select")).isEmpty();
+
+        component(pvsCard, Button.class, "pvs-sync-own").click();
+
+        verify(pvsIntegrations).synchronizeOwn();
+    }
+
+    @Test
+    void failedPvsSyncIsNotTreatedAsSuccess() {
+        Instant now = Instant.parse("2026-11-30T10:00:00Z");
+        UUID integrationId = UUID.randomUUID();
+        when(pvsIntegrations.synchronizeOwn()).thenReturn(
+                syncReceipt(integrationId, now, PvsSyncRunStatus.FAILED));
+        PracticeView view = createView(List.of());
+
+        assertThat(view.synchronizeOwnPvs()).isFalse();
     }
 
     @Test
@@ -117,8 +193,14 @@ class PracticeViewTest {
                 UUID.randomUUID(), Specialty.DERMATOLOGY, AppointmentType.CONSULTATION,
                 date.getDayOfWeek(), LocalTime.of(9, 0), 20, 2,
                 date, date.plusWeeks(1), Set.of(BillingType.STATUTORY), true, "");
+        Dialog sourceDialog = new Dialog();
+        Button sourceButton = new Button();
+        // Overlay construction can clear CurrentInstance when no VaadinService is present.
+        UI dialogUi = new UI();
+        dialogUi.setLocale(SupportedLanguage.GERMAN.toLocale());
+        UI.setCurrent(dialogUi);
         Dialog conflictDialog = view.openConflictResolutionDialog(
-                new Dialog(), new Button(), command, preview);
+                sourceDialog, sourceButton, command, preview);
         assertThat(conflictDialog.getElement().getTextRecursively())
                 .contains("haben Vorrang und können nicht gelöscht werden")
                 .contains("PAT-4711")
@@ -160,7 +242,7 @@ class PracticeViewTest {
         when(workflow.recurringSlotQuotas()).thenReturn(quotas);
         when(workflow.practiceAppointments()).thenReturn(List.of());
         when(workflow.practiceSlots()).thenReturn(List.of());
-        PracticeView view = new PracticeView(workflow);
+        PracticeView view = new PracticeView(workflow, pvsIntegrations);
         // Component construction may clear CurrentInstance without a VaadinService
         // when this test runs as part of the complete suite.
         UI.setCurrent(ui);
@@ -176,6 +258,17 @@ class PracticeViewTest {
                 "Kassenleistung", RecurringSlotQuotaStatus.ACTIVE, 36, 1, Instant.now());
     }
 
+    private PvsSyncReceipt syncReceipt(
+            UUID integrationId,
+            Instant completedAt,
+            PvsSyncRunStatus status) {
+        return new PvsSyncReceipt(
+                UUID.randomUUID(), integrationId, PvsProvider.TOMEDO_PRO,
+                PvsIntegrationMode.SIMULATION, status,
+                PvsSyncTrigger.MANUAL, completedAt.minusSeconds(3600), completedAt,
+                3, 2, 1, 0, "ok", completedAt.minusSeconds(2), completedAt);
+    }
+
     private Button button(Component root, String text) {
         return descendants(root)
                 .filter(Button.class::isInstance)
@@ -186,12 +279,17 @@ class PracticeViewTest {
     }
 
     private <T extends Component> T component(Component root, Class<T> type, String className) {
+        return components(root, type, className)
+                .findFirst()
+                .orElseThrow();
+    }
+
+    private <T extends Component> Stream<T> components(Component root, Class<T> type, String className) {
         return descendants(root)
                 .filter(type::isInstance)
                 .map(type::cast)
                 .filter(candidate -> candidate.getClassNames().contains(className))
-                .findFirst()
-                .orElseThrow();
+                ;
     }
 
     private Stream<Component> descendants(Component component) {

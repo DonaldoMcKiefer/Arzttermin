@@ -76,6 +76,29 @@ Die beiden Varianten verwenden denselben Demo-Termin und sind daher am einfachst
 2. Bens persönliche Suche auswählen.
 3. Eine kontaktierte Praxis, Kontaktweg, Rückmeldung und Notiz erfassen.
 
+### PVS-Schnittstelle beantragen und freischalten
+
+1. Als Praxis anmelden und unter **PVS-Schnittstelle** `medatixx HealthHub` oder `tomedo.pro` auswählen.
+2. **Freischaltung beantragen** wählen. Der Anbieter ist danach für diesen Antrag festgelegt; ein Sync ist noch nicht möglich.
+3. Als `portal.mia` im Reiter **PVS-Schnittstellen** den Antrag prüfen und einmalig freischalten.
+4. Nach der Freischaltung kann die Praxis oder das Portalteam einen manuellen Sync für den Zeitraum von jetzt bis drei Monate im Voraus starten.
+
+Standardmäßig läuft die Anbindung im Modus **Simulation**. Dabei wird der komplette Freischaltungs-, Import- und Audit-Flow mit synthetischen PVS-Terminen durchlaufen, aber kein externes PVS verändert. Die normalisierten Terminsnapshots werden idempotent in die Bestandstermine der richtigen Praxis übernommen; erneute Läufe aktualisieren oder stornieren ausschließlich PVS-eigene Termine. Manuell erfasste und bereits freigegebene Termine werden nicht überschrieben. Jeder Lauf wird mit Auslöser, Zeitraum, Status sowie Import-, Update-, Skip- und Konfliktzählern in `pvs_sync_run` protokolliert; der letzte Status steht zusätzlich an der Praxisintegration.
+
+Für den Live-Rollout werden die Schalter vor dem Onboarding der ersten Praxis gesetzt:
+
+```bash
+PVS_LIVE_ENABLED=true
+PVS_MEDATIXX_HEALTHHUB_ENABLED=true
+PVS_TOMEDO_PRO_ENABLED=false
+PVS_REQUEST_TIMEOUT_SECONDS=30
+PVS_SYNC_TIMEOUT_MINUTES=10
+```
+
+`PVS_LIVE_ENABLED` aktiviert den Live-Modus global, die beiden Anbieter-Schalter dienen als getrennte Rollout-Gates. Bereits freigeschaltete Simulationen können danach im Admin-Reiter kontrolliert auf Live umgestellt werden, ohne die ursprüngliche Freischaltung zu überschreiben. Im Live-Modus trägt das Portalteam nur die nicht-geheime externe Praxis-/Mandantenreferenz ein. Zugangsdaten, Tokens und Client-Secrets gehören ausschließlich in den Secret Store des Deployments und werden weder über die Oberfläche angenommen noch in der Datenbank gespeichert. Das Gateway muss den Request-Timeout einhalten; ein nach dem Sync-Timeout verwaister Lauf wird beim nächsten Versuch automatisch als fehlgeschlagen abgeschlossen.
+
+Die Live-Connectoren besitzen absichtlich sichere, unkonfigurierte Fallbacks. Für den Produktivstart muss das Deployment die vertraglich freigegebene Implementierung von `MedatixxHealthHubGateway` beziehungsweise `TomedoProGateway` bereitstellen und die Anbieterdaten auf das providerneutrale Terminformat abbilden. Fehlt sie, bleibt die Freischaltung erhalten, der Sync wird jedoch kontrolliert als **fehlgeschlagen** protokolliert und es werden keine externen Daten verändert.
+
 ## Tests
 
 ```bash

@@ -5,14 +5,28 @@ import com.kiefer.arzttermin.domain.Specialty;
 
 import java.time.LocalDateTime;
 import java.util.Objects;
+import java.util.UUID;
 
 public record PracticeAppointmentCommand(
         String patientReference,
         Specialty specialty,
         AppointmentType appointmentType,
         LocalDateTime startsAt,
-        int durationMinutes
+        int durationMinutes,
+        UUID locationId,
+        UUID doctorId,
+        UUID roomId
 ) {
+    public PracticeAppointmentCommand(
+            String patientReference,
+            Specialty specialty,
+            AppointmentType appointmentType,
+            LocalDateTime startsAt,
+            int durationMinutes) {
+        this(patientReference, specialty, appointmentType, startsAt, durationMinutes,
+                null, null, null);
+    }
+
     public PracticeAppointmentCommand {
         patientReference = patientReference == null ? "" : patientReference.trim();
         if (patientReference.isBlank()) {

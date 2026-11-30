@@ -5,6 +5,9 @@ import com.kiefer.arzttermin.service.PortalException;
 import com.kiefer.arzttermin.service.PortalWorkflowService;
 import com.kiefer.arzttermin.service.dto.PortalViews;
 import com.kiefer.arzttermin.service.dto.PracticeAppointmentCommand;
+import com.kiefer.arzttermin.service.dto.PracticeDoctorCommand;
+import com.kiefer.arzttermin.service.dto.PracticeLocationCommand;
+import com.kiefer.arzttermin.service.dto.PracticeRoomCommand;
 import com.kiefer.arzttermin.service.dto.RecurringSlotConflictDecision;
 import com.kiefer.arzttermin.service.dto.RecurringSlotConflictItemView;
 import com.kiefer.arzttermin.service.dto.RecurringSlotConflictKind;
@@ -69,7 +72,9 @@ public class PracticeView extends Composite<Div> implements HasDynamicTitle {
     private final Grid<PortalViews.PracticeSlotView> slotGrid = new Grid<>(PortalViews.PracticeSlotView.class, false);
     private final Div demandNotice = new Div();
     private final Div detail = new Div();
+    private final Div resourcesContent = new Div();
     private final MultiSelectComboBox<SupportedLanguage> treatmentLanguages = new MultiSelectComboBox<>();
+    private PortalViews.PracticeResourcesView practiceResources;
     private UUID selectedAppointmentId;
     private UUID selectedSlotId;
 
@@ -77,7 +82,7 @@ public class PracticeView extends Composite<Div> implements HasDynamicTitle {
         this.service = service;
         Div page = getContent();
         page.addClassNames("content-page", "workspace-page");
-        page.add(header(), demandNotice, languageProfile(), calendarNotice(), recurringQuotasPanel(),
+        page.add(header(), demandNotice, languageProfile(), practiceResourcesPanel(), calendarNotice(), recurringQuotasPanel(),
                 appointmentsPanel(), appointmentDetail, slotsPanel(), detail);
         demandNotice.addClassNames("notice-card", "practice-demand-card");
         appointmentDetail.addClassName("workspace-detail");
@@ -144,6 +149,216 @@ public class PracticeView extends Composite<Div> implements HasDynamicTitle {
         return panel;
     }
 
+    private Div practiceResourcesPanel() {
+        Div panel = new Div();
+        panel.addClassNames("workspace-card", "practice-resources-card");
+        Div copy = new Div(new H2(I18n.t("practice.resources.title")),
+                new Paragraph(I18n.t("practice.resources.intro")));
+        copy.getComponentAt(1).addClassName("muted");
+        resourcesContent.addClassName("practice-resources-content");
+        resourcesContent.getStyle()
+                .set("display", "grid")
+                .set("grid-template-columns", "repeat(auto-fit, minmax(15rem, 1fr))")
+                .set("gap", "var(--lumo-space-m)");
+        panel.add(copy, resourcesContent);
+        return panel;
+    }
+
+    private void refreshPracticeResources() {
+        practiceResources = service.ownPracticeResources();
+        resourcesContent.removeAll();
+        resourcesContent.add(
+                resourceSection(
+                        I18n.t("practice.resources.locations.title"),
+                        I18n.t("practice.resources.locations.add"),
+                        VaadinIcon.MAP_MARKER,
+                        practiceResources.locations().stream().map(this::locationResourceItem).toList(),
+                        I18n.t("practice.resources.locations.empty"),
+                        this::openLocationDialog),
+                resourceSection(
+                        I18n.t("practice.resources.doctors.title"),
+                        I18n.t("practice.resources.doctors.add"),
+                        VaadinIcon.DOCTOR,
+                        practiceResources.doctors().stream().map(this::doctorResourceItem).toList(),
+                        I18n.t("practice.resources.doctors.empty"),
+                        this::openDoctorDialog),
+                resourceSection(
+                        I18n.t("practice.resources.rooms.title"),
+                        I18n.t("practice.resources.rooms.add"),
+                        VaadinIcon.BUILDING,
+                        practiceResources.rooms().stream().map(this::roomResourceItem).toList(),
+                        I18n.t("practice.resources.rooms.empty"),
+                        this::openRoomDialog));
+    }
+
+    private Div resourceSection(
+            String title,
+            String addLabel,
+            VaadinIcon icon,
+            List<Div> items,
+            String emptyText,
+            Runnable addAction) {
+        Div section = new Div();
+        section.addClassName("practice-resource-section");
+        section.getStyle()
+                .set("border", "1px solid var(--lumo-contrast-10pct)")
+                .set("border-radius", "var(--lumo-border-radius-m)")
+                .set("padding", "var(--lumo-space-m)");
+        H3 heading = new H3(title);
+        heading.getStyle().set("margin", "0");
+        Button add = new Button(addLabel, VaadinIcon.PLUS.create(), event -> addAction.run());
+        add.addThemeVariants(ButtonVariant.LUMO_SMALL, ButtonVariant.LUMO_TERTIARY);
+        Div header = new Div(icon.create(), heading, add);
+        header.addClassName("practice-resource-heading");
+        header.getStyle()
+                .set("display", "flex")
+                .set("align-items", "center")
+                .set("flex-wrap", "wrap")
+                .set("gap", "var(--lumo-space-s)");
+        add.getStyle().set("margin-left", "auto");
+        Div list = new Div();
+        list.addClassName("practice-resource-list");
+        list.getStyle().set("display", "grid").set("gap", "var(--lumo-space-xs)");
+        if (items.isEmpty()) {
+            Paragraph empty = new Paragraph(emptyText);
+            empty.addClassName("muted");
+            list.add(empty);
+        } else {
+            items.forEach(list::add);
+        }
+        section.add(header, list);
+        return section;
+    }
+
+    private Div locationResourceItem(PortalViews.PracticeLocationView location) {
+        String address = location.street() + ", " + location.postalCode() + " " + location.city();
+        Div item = resourceItem(location.name(), address);
+        if (location.primaryLocation()) {
+            Span primary = new Span(I18n.t("practice.resources.locations.primary"));
+            primary.getElement().getThemeList().add("badge");
+            primary.getElement().getThemeList().add("small");
+            item.add(primary);
+        }
+        return item;
+    }
+
+    private Div doctorResourceItem(PortalViews.PracticeDoctorView doctor) {
+        return resourceItem(doctor.displayName(), "");
+    }
+
+    private Div roomResourceItem(PortalViews.PracticeRoomView room) {
+        return resourceItem(room.name(), room.locationName());
+    }
+
+    private Div resourceItem(String title, String detailText) {
+        Div item = new Div(strong(title));
+        item.addClassName("practice-resource-item");
+        item.getStyle().set("padding", "var(--lumo-space-xs) 0");
+        if (detailText != null && !detailText.isBlank()) {
+            Span detailTextSpan = new Span(detailText);
+            detailTextSpan.addClassName("muted");
+            detailTextSpan.getStyle().set("display", "block");
+            item.add(detailTextSpan);
+        }
+        return item;
+    }
+
+    private void openLocationDialog() {
+        Dialog dialog = new Dialog();
+        dialog.setHeaderTitle(I18n.t("practice.resources.dialog.location.title"));
+        dialog.setWidth("min(42rem, calc(100vw - 2rem))");
+        TextField name = resourceTextField("practice.resources.field.name", 120);
+        TextField street = resourceTextField("practice.resources.field.street", 180);
+        TextField postalCode = resourceTextField("practice.resources.field.postalCode", 10);
+        TextField city = resourceTextField("practice.resources.field.city", 120);
+        Div form = new Div(name, street, postalCode, city);
+        form.addClassName("form-grid");
+        name.addClassName("full-span");
+        street.addClassName("full-span");
+        dialog.add(form);
+
+        Button save = new Button(I18n.t("practice.resources.dialog.location.save"), event -> {
+            try {
+                service.createPracticeLocation(new PracticeLocationCommand(
+                        requireText(name.getValue(), name.getLabel()),
+                        requireText(street.getValue(), street.getLabel()),
+                        requireText(postalCode.getValue(), postalCode.getLabel()),
+                        requireText(city.getValue(), city.getLabel())));
+                dialog.close();
+                refreshPracticeResources();
+                success(I18n.t("practice.resources.dialog.location.success"));
+            } catch (RuntimeException exception) {
+                error(I18n.userMessage(exception));
+            }
+        });
+        save.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
+        Button close = new Button(I18n.t("practice.common.cancel"), event -> dialog.close());
+        dialog.getFooter().add(close, save);
+        dialog.open();
+        name.focus();
+    }
+
+    private void openDoctorDialog() {
+        Dialog dialog = new Dialog();
+        dialog.setHeaderTitle(I18n.t("practice.resources.dialog.doctor.title"));
+        TextField displayName = resourceTextField("practice.resources.field.doctorName", 160);
+        displayName.setWidthFull();
+        dialog.add(displayName);
+
+        Button save = new Button(I18n.t("practice.resources.dialog.doctor.save"), event -> {
+            try {
+                service.createPracticeDoctor(new PracticeDoctorCommand(
+                        requireText(displayName.getValue(), displayName.getLabel())));
+                dialog.close();
+                refreshPracticeResources();
+                success(I18n.t("practice.resources.dialog.doctor.success"));
+            } catch (RuntimeException exception) {
+                error(I18n.userMessage(exception));
+            }
+        });
+        save.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
+        Button close = new Button(I18n.t("practice.common.cancel"), event -> dialog.close());
+        dialog.getFooter().add(close, save);
+        dialog.open();
+        displayName.focus();
+    }
+
+    private void openRoomDialog() {
+        Dialog dialog = new Dialog();
+        dialog.setHeaderTitle(I18n.t("practice.resources.dialog.room.title"));
+        ComboBox<PortalViews.PracticeLocationView> location = locationSelector();
+        TextField name = resourceTextField("practice.resources.field.roomName", 120);
+        Div form = new Div(location, name);
+        form.addClassName("form-grid");
+        dialog.add(form);
+
+        Button save = new Button(I18n.t("practice.resources.dialog.room.save"), event -> {
+            try {
+                PortalViews.PracticeLocationView selectedLocation = require(
+                        location.getValue(), I18n.t("practice.resources.field.location"));
+                service.createPracticeRoom(new PracticeRoomCommand(
+                        selectedLocation.id(), requireText(name.getValue(), name.getLabel())));
+                dialog.close();
+                refreshPracticeResources();
+                success(I18n.t("practice.resources.dialog.room.success"));
+            } catch (RuntimeException exception) {
+                error(I18n.userMessage(exception));
+            }
+        });
+        save.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
+        Button close = new Button(I18n.t("practice.common.cancel"), event -> dialog.close());
+        dialog.getFooter().add(close, save);
+        dialog.open();
+        name.focus();
+    }
+
+    private TextField resourceTextField(String labelKey, int maximumLength) {
+        TextField field = new TextField(I18n.t(labelKey));
+        field.setRequiredIndicatorVisible(true);
+        field.setMaxLength(maximumLength);
+        return field;
+    }
+
     private Div calendarNotice() {
         Div notice = new Div();
         notice.addClassNames("notice-card", "calendar-notice");
@@ -186,7 +401,11 @@ public class PracticeView extends Composite<Div> implements HasDynamicTitle {
                     UiFormat.weekday(quota.weekday()), UiFormat.time(quota.firstStartTime()),
                     quota.slotsPerOccurrence(), quota.durationMinutes()));
             summary.getStyle().set("display", "block");
-            rule.add(appointment, specialty, summary);
+            Span resources = new Span(resourceSummary(
+                    quota.locationName(), quota.doctorName(), quota.roomName()));
+            resources.addClassName("muted");
+            resources.getStyle().set("display", "block");
+            rule.add(appointment, specialty, summary, resources);
             return rule;
         })).setHeader(I18n.t("practice.quotas.column.rule")).setAutoWidth(true).setFlexGrow(1);
         quotaGrid.addColumn(quota -> I18n.t("practice.quotas.period.summary",
@@ -236,6 +455,9 @@ public class PracticeView extends Composite<Div> implements HasDynamicTitle {
                 .setHeader(I18n.t("practice.column.appointment")).setAutoWidth(true).setFlexGrow(1);
         appointmentGrid.addColumn(appointment -> UiFormat.dateTime(appointment.startsAt()))
                 .setHeader(I18n.t("practice.column.time")).setAutoWidth(true);
+        appointmentGrid.addColumn(appointment -> resourceSummary(
+                        appointment.locationName(), appointment.doctorName(), appointment.roomName()))
+                .setHeader(I18n.t("practice.resources.title")).setAutoWidth(true).setFlexGrow(1);
         appointmentGrid.addColumn(appointment -> I18n.t("practice.duration.short", appointment.durationMinutes()))
                 .setHeader(I18n.t("practice.column.duration")).setAutoWidth(true).setFlexGrow(0);
         appointmentGrid.addColumn(new ComponentRenderer<>(appointment -> appointmentStatus(appointment.status())))
@@ -263,6 +485,8 @@ public class PracticeView extends Composite<Div> implements HasDynamicTitle {
     private void configureSlotGrid() {
         slotGrid.addColumn(slot -> UiFormat.appointmentType(slot.appointmentType())).setHeader(I18n.t("practice.column.appointment")).setAutoWidth(true).setFlexGrow(1);
         slotGrid.addColumn(slot -> UiFormat.dateTime(slot.startsAt())).setHeader(I18n.t("practice.column.time")).setAutoWidth(true);
+        slotGrid.addColumn(slot -> resourceSummary(slot.locationName(), slot.doctorName(), slot.roomName()))
+                .setHeader(I18n.t("practice.resources.title")).setAutoWidth(true).setFlexGrow(1);
         slotGrid.addColumn(slot -> UiFormat.billing(slot.acceptedBillingTypes())).setHeader(I18n.t("practice.column.billing")).setAutoWidth(true);
         slotGrid.addColumn(new ComponentRenderer<>(slot -> status(slot.status()))).setHeader(I18n.t("practice.column.status")).setAutoWidth(true);
         slotGrid.addColumn(new ComponentRenderer<>(slot -> {
@@ -276,6 +500,7 @@ public class PracticeView extends Composite<Div> implements HasDynamicTitle {
     }
 
     private void refresh() {
+        refreshPracticeResources();
         renderDemandNotice();
         List<PortalViews.RecurringSlotQuotaView> quotas = service.recurringSlotQuotas();
         quotaGrid.setItems(quotas);
@@ -379,7 +604,10 @@ public class PracticeView extends Composite<Div> implements HasDynamicTitle {
         data.add(meta(I18n.t("practice.meta.patientReference"), appointment.patientReference()),
                 meta(I18n.t("practice.meta.specialty"), UiFormat.specialty(appointment.specialty())),
                 meta(I18n.t("practice.meta.time"), UiFormat.dateTime(appointment.startsAt())),
-                meta(I18n.t("practice.meta.duration"), I18n.t("practice.duration.minutes", appointment.durationMinutes())));
+                meta(I18n.t("practice.meta.duration"), I18n.t("practice.duration.minutes", appointment.durationMinutes())),
+                meta(I18n.t("practice.resources.field.location"), resourceValue(appointment.locationName())),
+                meta(I18n.t("practice.resources.field.doctor"), resourceValue(appointment.doctorName())),
+                meta(I18n.t("practice.resources.field.room"), resourceValue(appointment.roomName())));
         if (appointment.releasedSlotStatus() != null) {
             data.add(meta(I18n.t("practice.meta.portalSlot"), UiFormat.slotStatus(appointment.releasedSlotStatus())));
         }
@@ -436,6 +664,10 @@ public class PracticeView extends Composite<Div> implements HasDynamicTitle {
         duration.setMax(240);
         duration.setStepButtonsVisible(true);
         duration.setRequiredIndicatorVisible(true);
+        ResourceSelectors resources = resourceSelectors(
+                editing ? appointment.locationId() : null,
+                editing ? appointment.doctorId() : null,
+                editing ? appointment.roomId() : null);
 
         if (editing) {
             patientReference.setValue(appointment.patientReference());
@@ -452,7 +684,8 @@ public class PracticeView extends Composite<Div> implements HasDynamicTitle {
             duration.setValue(20);
         }
 
-        Div form = new Div(patientReference, specialty, type, date, time, duration);
+        Div form = new Div(patientReference, specialty, type,
+                resources.location(), resources.doctor(), resources.room(), date, time, duration);
         form.addClassName("form-grid");
         dialog.add(form);
 
@@ -464,7 +697,10 @@ public class PracticeView extends Composite<Div> implements HasDynamicTitle {
                         requireText(patientReference.getValue(), I18n.t("practice.field.patientReference")),
                         require(specialty.getValue(), I18n.t("practice.field.specialty")),
                         require(type.getValue(), I18n.t("practice.field.appointmentType")),
-                        startsAt, require(duration.getValue(), I18n.t("practice.meta.duration")));
+                        startsAt, require(duration.getValue(), I18n.t("practice.meta.duration")),
+                        require(resources.location().getValue(), I18n.t("practice.resources.field.location")).id(),
+                        require(resources.doctor().getValue(), I18n.t("practice.resources.field.doctor")).id(),
+                        require(resources.room().getValue(), I18n.t("practice.resources.field.room")).id());
                 if (editing) {
                     service.updatePracticeAppointment(appointment.id(), command);
                     selectedAppointmentId = appointment.id();
@@ -595,7 +831,10 @@ public class PracticeView extends Composite<Div> implements HasDynamicTitle {
                 meta(I18n.t("practice.meta.newPatients"), slot.acceptsNewPatients()
                         ? I18n.t("practice.value.allowed") : I18n.t("practice.value.notAllowed")),
                 meta(I18n.t("practice.meta.calendarSource"), I18n.t("practice.calendar.title")),
-                meta(I18n.t("practice.meta.costs"), slot.treatmentCostInformation()));
+                meta(I18n.t("practice.meta.costs"), slot.treatmentCostInformation()),
+                meta(I18n.t("practice.resources.field.location"), resourceValue(slot.locationName())),
+                meta(I18n.t("practice.resources.field.doctor"), resourceValue(slot.doctorName())),
+                meta(I18n.t("practice.resources.field.room"), resourceValue(slot.roomName())));
         return data;
     }
 
@@ -737,8 +976,11 @@ public class PracticeView extends Composite<Div> implements HasDynamicTitle {
         TextArea costs = new TextArea(I18n.t("practice.field.costs"));
         costs.setPlaceholder(I18n.t("practice.field.costs.placeholder"));
         costs.setMaxLength(300);
+        ResourceSelectors resources = resourceSelectors(null, null, null);
 
-        Div form = new Div(specialty, type, weekday, firstTime, duration, slotsPerWeek,
+        Div form = new Div(specialty, type,
+                resources.location(), resources.doctor(), resources.room(),
+                weekday, firstTime, duration, slotsPerWeek,
                 validFrom, validUntil, billing, newPatients, costs);
         form.addClassName("form-grid");
         billing.addClassName("full-span");
@@ -767,7 +1009,10 @@ public class PracticeView extends Composite<Div> implements HasDynamicTitle {
                         require(firstTime.getValue(), I18n.t("practice.quotas.field.firstTime")),
                         require(duration.getValue(), I18n.t("practice.meta.duration")),
                         require(slotsPerWeek.getValue(), I18n.t("practice.quotas.field.slotsPerWeek")),
-                        from, until, Set.copyOf(billing.getSelectedItems()), newPatients.getValue(), costs.getValue());
+                        from, until, Set.copyOf(billing.getSelectedItems()), newPatients.getValue(), costs.getValue(),
+                        require(resources.location().getValue(), I18n.t("practice.resources.field.location")).id(),
+                        require(resources.doctor().getValue(), I18n.t("practice.resources.field.doctor")).id(),
+                        require(resources.room().getValue(), I18n.t("practice.resources.field.room")).id());
                 RecurringSlotQuotaPreview preview = service.previewRecurringSlotQuota(command);
                 if (preview.conflicts().isEmpty()) {
                     createRecurringQuota(dialog, save, command, List.of());
@@ -1010,8 +1255,11 @@ public class PracticeView extends Composite<Div> implements HasDynamicTitle {
         TextArea costs = new TextArea(I18n.t("practice.field.costs"));
         costs.setPlaceholder(I18n.t("practice.field.costs.placeholder"));
         costs.setMaxLength(300);
+        ResourceSelectors resources = resourceSelectors(null, null, null);
 
-        Div form = new Div(specialty, type, date, time, duration, billing, newPatients, costs);
+        Div form = new Div(specialty, type,
+                resources.location(), resources.doctor(), resources.room(),
+                date, time, duration, billing, newPatients, costs);
         form.addClassName("form-grid");
         billing.addClassName("full-span");
         costs.addClassName("full-span");
@@ -1027,7 +1275,10 @@ public class PracticeView extends Composite<Div> implements HasDynamicTitle {
                         require(specialty.getValue(), I18n.t("practice.field.specialty")),
                         require(type.getValue(), I18n.t("practice.field.appointmentType")), startsAt,
                         require(duration.getValue(), I18n.t("practice.meta.duration")), Set.copyOf(billing.getSelectedItems()),
-                        newPatients.getValue(), costs.getValue()));
+                        newPatients.getValue(), costs.getValue(),
+                        require(resources.location().getValue(), I18n.t("practice.resources.field.location")).id(),
+                        require(resources.doctor().getValue(), I18n.t("practice.resources.field.doctor")).id(),
+                        require(resources.room().getValue(), I18n.t("practice.resources.field.room")).id()));
                 dialog.close();
                 selectedSlotId = null;
                 refresh();
@@ -1118,6 +1369,119 @@ public class PracticeView extends Composite<Div> implements HasDynamicTitle {
         return empty;
     }
 
+    private ResourceSelectors resourceSelectors(UUID locationId, UUID doctorId, UUID roomId) {
+        if (practiceResources == null) {
+            practiceResources = service.ownPracticeResources();
+        }
+        ComboBox<PortalViews.PracticeLocationView> location = locationSelector();
+        ComboBox<PortalViews.PracticeDoctorView> doctor = new ComboBox<>(
+                I18n.t("practice.resources.field.doctor"));
+        List<PortalViews.PracticeDoctorView> doctors = practiceResources.doctors().stream()
+                .filter(PortalViews.PracticeDoctorView::active)
+                .toList();
+        doctor.setItems(doctors);
+        doctor.setItemLabelGenerator(PortalViews.PracticeDoctorView::displayName);
+        doctor.setRequiredIndicatorVisible(true);
+
+        ComboBox<PortalViews.PracticeRoomView> room = new ComboBox<>(
+                I18n.t("practice.resources.field.room"));
+        room.setItemLabelGenerator(PortalViews.PracticeRoomView::name);
+        room.setRequiredIndicatorVisible(true);
+
+        PortalViews.PracticeLocationView selectedLocation = findLocation(locationId);
+        if (selectedLocation == null) {
+            selectedLocation = practiceResources.locations().stream()
+                    .filter(PortalViews.PracticeLocationView::active)
+                    .filter(PortalViews.PracticeLocationView::primaryLocation)
+                    .findFirst()
+                    .orElseGet(() -> practiceResources.locations().stream()
+                            .filter(PortalViews.PracticeLocationView::active)
+                            .findFirst().orElse(null));
+        }
+        if (selectedLocation == null) {
+            location.clear();
+        } else {
+            location.setValue(selectedLocation);
+        }
+        PortalViews.PracticeDoctorView selectedDoctor = doctors.stream()
+                .filter(value -> value.id().equals(doctorId))
+                .findFirst()
+                .orElse(doctors.isEmpty() ? null : doctors.getFirst());
+        if (selectedDoctor == null) {
+            doctor.clear();
+        } else {
+            doctor.setValue(selectedDoctor);
+        }
+        updateRoomSelector(room, selectedLocation, roomId);
+        location.addValueChangeListener(event -> updateRoomSelector(room, event.getValue(), null));
+        return new ResourceSelectors(location, doctor, room);
+    }
+
+    private ComboBox<PortalViews.PracticeLocationView> locationSelector() {
+        if (practiceResources == null) {
+            practiceResources = service.ownPracticeResources();
+        }
+        ComboBox<PortalViews.PracticeLocationView> location = new ComboBox<>(
+                I18n.t("practice.resources.field.location"));
+        List<PortalViews.PracticeLocationView> locations = practiceResources.locations().stream()
+                .filter(PortalViews.PracticeLocationView::active)
+                .toList();
+        location.setItems(locations);
+        location.setItemLabelGenerator(value -> value.name() + " · " + value.city());
+        location.setRequiredIndicatorVisible(true);
+        PortalViews.PracticeLocationView defaultLocation = locations.stream()
+                .filter(PortalViews.PracticeLocationView::primaryLocation)
+                .findFirst()
+                .orElse(locations.isEmpty() ? null : locations.getFirst());
+        if (defaultLocation != null) {
+            location.setValue(defaultLocation);
+        }
+        return location;
+    }
+
+    private PortalViews.PracticeLocationView findLocation(UUID id) {
+        if (id == null || practiceResources == null) {
+            return null;
+        }
+        return practiceResources.locations().stream()
+                .filter(PortalViews.PracticeLocationView::active)
+                .filter(location -> location.id().equals(id))
+                .findFirst()
+                .orElse(null);
+    }
+
+    private void updateRoomSelector(
+            ComboBox<PortalViews.PracticeRoomView> room,
+            PortalViews.PracticeLocationView location,
+            UUID preferredRoomId) {
+        List<PortalViews.PracticeRoomView> rooms = location == null || practiceResources == null
+                ? List.of()
+                : practiceResources.rooms().stream()
+                        .filter(PortalViews.PracticeRoomView::active)
+                        .filter(value -> value.locationId().equals(location.id()))
+                        .toList();
+        room.setItems(rooms);
+        room.setEnabled(location != null);
+        PortalViews.PracticeRoomView selectedRoom = rooms.stream()
+                .filter(value -> value.id().equals(preferredRoomId))
+                .findFirst()
+                .orElse(rooms.isEmpty() ? null : rooms.getFirst());
+        if (selectedRoom == null) {
+            room.clear();
+        } else {
+            room.setValue(selectedRoom);
+        }
+    }
+
+    private String resourceSummary(String location, String doctor, String room) {
+        return I18n.t("practice.resources.summary",
+                resourceValue(location), resourceValue(doctor), resourceValue(room));
+    }
+
+    private String resourceValue(String value) {
+        return value == null || value.isBlank() ? "–" : value;
+    }
+
     private <T> T require(T value, String label) {
         if (value == null) throw new PortalException(I18n.t("practice.validation.required", label));
         return value;
@@ -1145,5 +1509,11 @@ public class PracticeView extends Composite<Div> implements HasDynamicTitle {
         Notification notification = Notification.show(message == null ? I18n.t("practice.error.fallback") : message,
                 5000, Notification.Position.TOP_CENTER);
         notification.addThemeVariants(NotificationVariant.LUMO_ERROR);
+    }
+
+    private record ResourceSelectors(
+            ComboBox<PortalViews.PracticeLocationView> location,
+            ComboBox<PortalViews.PracticeDoctorView> doctor,
+            ComboBox<PortalViews.PracticeRoomView> room) {
     }
 }

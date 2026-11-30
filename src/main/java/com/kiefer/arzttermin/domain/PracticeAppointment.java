@@ -31,6 +31,18 @@ public class PracticeAppointment {
     @JoinColumn(name = "practice_id", nullable = false)
     private Practice practice;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "location_id")
+    private PracticeLocation location;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "doctor_id")
+    private PracticeDoctor doctor;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "room_id")
+    private PracticeRoom room;
+
     @Column(name = "patient_reference", nullable = false, length = 160)
     private String patientReference;
 
@@ -74,7 +86,23 @@ public class PracticeAppointment {
             LocalDateTime startsAt,
             int durationMinutes,
             Instant createdAt) {
+        this(practice, null, null, null, patientReference, specialty, appointmentType,
+                startsAt, durationMinutes, createdAt);
+    }
+
+    public PracticeAppointment(
+            Practice practice,
+            PracticeLocation location,
+            PracticeDoctor doctor,
+            PracticeRoom room,
+            String patientReference,
+            Specialty specialty,
+            AppointmentType appointmentType,
+            LocalDateTime startsAt,
+            int durationMinutes,
+            Instant createdAt) {
         this.practice = Objects.requireNonNull(practice, "practice");
+        assignResources(location, doctor, room);
         this.patientReference = requirePatientReference(patientReference);
         this.specialty = Objects.requireNonNull(specialty, "specialty");
         this.appointmentType = Objects.requireNonNull(appointmentType, "appointmentType");
@@ -86,6 +114,9 @@ public class PracticeAppointment {
 
     public UUID getId() { return id; }
     public Practice getPractice() { return practice; }
+    public PracticeLocation getLocation() { return location; }
+    public PracticeDoctor getDoctor() { return doctor; }
+    public PracticeRoom getRoom() { return room; }
     public String getPatientReference() { return patientReference; }
     public Specialty getSpecialty() { return specialty; }
     public AppointmentType getAppointmentType() { return appointmentType; }
@@ -102,12 +133,47 @@ public class PracticeAppointment {
             AppointmentType appointmentType,
             LocalDateTime startsAt,
             int durationMinutes) {
+        update(patientReference, specialty, appointmentType, startsAt, durationMinutes,
+                location, doctor, room);
+    }
+
+    public void update(
+            String patientReference,
+            Specialty specialty,
+            AppointmentType appointmentType,
+            LocalDateTime startsAt,
+            int durationMinutes,
+            PracticeLocation location,
+            PracticeDoctor doctor,
+            PracticeRoom room) {
         requireStatus(PracticeAppointmentStatus.SCHEDULED);
+        assignResources(location, doctor, room);
         this.patientReference = requirePatientReference(patientReference);
         this.specialty = Objects.requireNonNull(specialty, "specialty");
         this.appointmentType = Objects.requireNonNull(appointmentType, "appointmentType");
         this.startsAt = Objects.requireNonNull(startsAt, "startsAt");
         this.durationMinutes = requireDuration(durationMinutes);
+    }
+
+    public void assignResources(
+            PracticeLocation location,
+            PracticeDoctor doctor,
+            PracticeRoom room) {
+        PracticeLocation effectiveLocation = location;
+        if (room != null && effectiveLocation == null) {
+            effectiveLocation = room.getLocation();
+        }
+        requireResourcePractice(effectiveLocation == null ? null : effectiveLocation.getPractice(), "location");
+        requireResourcePractice(doctor == null ? null : doctor.getPractice(), "doctor");
+        requireResourcePractice(room == null ? null : room.getPractice(), "room");
+        if (room != null && effectiveLocation != null
+                && !sameResource(effectiveLocation.getId(), room.getLocation().getId(),
+                effectiveLocation, room.getLocation())) {
+            throw new IllegalArgumentException("room must belong to the selected location");
+        }
+        this.location = effectiveLocation;
+        this.doctor = doctor;
+        this.room = room;
     }
 
     public void cancel() {
@@ -146,5 +212,17 @@ public class PracticeAppointment {
             throw new IllegalArgumentException("durationMinutes must be between 5 and 240");
         }
         return value;
+    }
+
+    private void requireResourcePractice(Practice resourcePractice, String resourceName) {
+        if (resourcePractice == null || practice == resourcePractice) return;
+        if (practice.getId() == null || resourcePractice.getId() == null
+                || !practice.getId().equals(resourcePractice.getId())) {
+            throw new IllegalArgumentException(resourceName + " must belong to the appointment practice");
+        }
+    }
+
+    private static boolean sameResource(UUID firstId, UUID secondId, Object first, Object second) {
+        return first == second || firstId != null && firstId.equals(secondId);
     }
 }

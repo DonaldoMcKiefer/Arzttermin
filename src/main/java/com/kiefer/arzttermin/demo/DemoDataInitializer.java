@@ -8,6 +8,9 @@ import com.kiefer.arzttermin.domain.BillingType;
 import com.kiefer.arzttermin.domain.CalendarSource;
 import com.kiefer.arzttermin.domain.PatientProfile;
 import com.kiefer.arzttermin.domain.Practice;
+import com.kiefer.arzttermin.domain.PracticeDoctor;
+import com.kiefer.arzttermin.domain.PracticeLocation;
+import com.kiefer.arzttermin.domain.PracticeRoom;
 import com.kiefer.arzttermin.domain.SearchRequest;
 import com.kiefer.arzttermin.domain.ServiceTier;
 import com.kiefer.arzttermin.domain.SlotStatus;
@@ -16,8 +19,12 @@ import com.kiefer.arzttermin.domain.SupportedLanguage;
 import com.kiefer.arzttermin.repository.AppointmentSlotRepository;
 import com.kiefer.arzttermin.repository.BookingRepository;
 import com.kiefer.arzttermin.repository.PatientProfileRepository;
+import com.kiefer.arzttermin.repository.PracticeDoctorRepository;
+import com.kiefer.arzttermin.repository.PracticeLocationRepository;
 import com.kiefer.arzttermin.repository.PracticeRepository;
+import com.kiefer.arzttermin.repository.PracticeRoomRepository;
 import com.kiefer.arzttermin.repository.SearchRequestRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -49,11 +56,42 @@ public class DemoDataInitializer implements ApplicationRunner {
     private final Clock clock;
     private final PatientProfileRepository patientProfiles;
     private final PracticeRepository practices;
+    private final PracticeLocationRepository practiceLocations;
+    private final PracticeDoctorRepository practiceDoctors;
+    private final PracticeRoomRepository practiceRooms;
     private final SearchRequestRepository searchRequests;
     private final AppointmentSlotRepository appointmentSlots;
     private final BookingRepository bookings;
     private final PracticeCalendarGateway calendarGateway;
 
+    @Autowired
+    public DemoDataInitializer(
+            Clock clock,
+            PatientProfileRepository patientProfiles,
+            PracticeRepository practices,
+            PracticeLocationRepository practiceLocations,
+            PracticeDoctorRepository practiceDoctors,
+            PracticeRoomRepository practiceRooms,
+            SearchRequestRepository searchRequests,
+            AppointmentSlotRepository appointmentSlots,
+            BookingRepository bookings,
+            PracticeCalendarGateway calendarGateway) {
+        this.clock = clock;
+        this.patientProfiles = patientProfiles;
+        this.practices = practices;
+        this.practiceLocations = practiceLocations;
+        this.practiceDoctors = practiceDoctors;
+        this.practiceRooms = practiceRooms;
+        this.searchRequests = searchRequests;
+        this.appointmentSlots = appointmentSlots;
+        this.bookings = bookings;
+        this.calendarGateway = calendarGateway;
+    }
+
+    /**
+     * Kept for focused tests and integrations which construct the initializer directly.
+     * The Spring-managed initializer uses the resource-aware constructor above.
+     */
     public DemoDataInitializer(
             Clock clock,
             PatientProfileRepository patientProfiles,
@@ -62,13 +100,8 @@ public class DemoDataInitializer implements ApplicationRunner {
             AppointmentSlotRepository appointmentSlots,
             BookingRepository bookings,
             PracticeCalendarGateway calendarGateway) {
-        this.clock = clock;
-        this.patientProfiles = patientProfiles;
-        this.practices = practices;
-        this.searchRequests = searchRequests;
-        this.appointmentSlots = appointmentSlots;
-        this.bookings = bookings;
-        this.calendarGateway = calendarGateway;
+        this(clock, patientProfiles, practices, null, null, null, searchRequests,
+                appointmentSlots, bookings, calendarGateway);
     }
 
     @Override
@@ -81,12 +114,15 @@ public class DemoDataInitializer implements ApplicationRunner {
 
         for (PracticeSeed seed : practiceSeeds()) {
             Practice practice = ensurePractice(seed);
+            DemoResources resources = ensureResources(practice);
             List<AppointmentSlot> existingSlots = new ArrayList<>(appointmentSlots
                     .findByPractice_UsernameOrderByStartAtDesc(practice.getUsername()));
+            assignResourcesToLegacyDemoSlots(existingSlots, resources);
             for (SlotSeed slot : seed.slots()) {
                 LocalDate slotDay = tomorrow.plusDays(slot.firstDayOffset());
                 while (!slotDay.isAfter(lastDemoDay)) {
-                    ensureSlot(practice, existingSlots, LocalDateTime.of(slotDay, slot.time()), slot);
+                    ensureSlot(practice, resources, existingSlots,
+                            LocalDateTime.of(slotDay, slot.time()), slot);
                     slotDay = slotDay.plusDays(WEEKLY_INTERVAL_DAYS);
                 }
             }
@@ -119,6 +155,58 @@ public class DemoDataInitializer implements ApplicationRunner {
                 .orElseGet(() -> practices.save(new Practice(
                         seed.username(), seed.name(), seed.street(), seed.postalCode(), "Berlin",
                         seed.phone(), seed.latitude(), seed.longitude(), seed.treatmentLanguages())));
+    }
+
+    private DemoResources ensureResources(Practice practice) {
+        if (practiceLocations == null || practiceDoctors == null || practiceRooms == null) {
+            return null;
+        }
+        PracticeLocation location = practiceLocations
+                .findByPractice_UsernameAndActiveTrueOrderByPrimaryLocationDescNameAsc(
+                        practice.getUsername()).stream()
+                .filter(PracticeLocation::isPrimaryLocation)
+                .findFirst()
+                .orElseGet(() -> practiceLocations.saveAndFlush(new PracticeLocation(
+                        practice,
+                        "Hauptstandort",
+                        practice.getStreet(),
+                        practice.getPostalCode(),
+                        practice.getCity(),
+                        practice.getLatitude(),
+                        practice.getLongitude(),
+                        true)));
+        PracticeDoctor doctor = practiceDoctors
+                .findByPractice_UsernameAndActiveTrueOrderByDisplayNameAsc(
+                        practice.getUsername()).stream()
+                .filter(candidate -> candidate.getDisplayName().equalsIgnoreCase("Praxis-Team"))
+                .findFirst()
+                .orElseGet(() -> practiceDoctors.saveAndFlush(
+                        new PracticeDoctor(practice, "Praxis-Team")));
+        PracticeRoom room = practiceRooms
+                .findByLocation_IdAndActiveTrueOrderByNameAsc(location.getId()).stream()
+                .filter(candidate -> candidate.getName().equalsIgnoreCase("Behandlungsraum 1"))
+                .findFirst()
+                .orElseGet(() -> practiceRooms.saveAndFlush(
+                        new PracticeRoom(practice, location, "Behandlungsraum 1")));
+        return new DemoResources(location, doctor, room);
+    }
+
+    private void assignResourcesToLegacyDemoSlots(
+            List<AppointmentSlot> existingSlots,
+            DemoResources resources) {
+        if (resources == null) {
+            return;
+        }
+        List<AppointmentSlot> legacySlots = existingSlots.stream()
+                .filter(slot -> slot.getLocation() == null
+                        && slot.getDoctor() == null
+                        && slot.getRoom() == null)
+                .toList();
+        legacySlots.forEach(slot -> slot.assignResources(
+                resources.location(), resources.doctor(), resources.room()));
+        if (!legacySlots.isEmpty()) {
+            appointmentSlots.saveAllAndFlush(legacySlots);
+        }
     }
 
     private PatientProfile patient(String username, String displayName, String postalCode, String city,
@@ -171,6 +259,7 @@ public class DemoDataInitializer implements ApplicationRunner {
 
     private void ensureSlot(
             Practice practice,
+            DemoResources resources,
             List<AppointmentSlot> existingSlots,
             LocalDateTime startsAt,
             SlotSeed seed) {
@@ -189,8 +278,24 @@ public class DemoDataInitializer implements ApplicationRunner {
             return;
         }
 
-        AppointmentSlot slot = new AppointmentSlot(
+        AppointmentSlot slot = resources == null
+                ? new AppointmentSlot(
                 practice,
+                seed.specialty(),
+                seed.appointmentType(),
+                startsAt,
+                seed.durationMinutes(),
+                seed.billingTypes(),
+                seed.acceptsNewPatients(),
+                CalendarSource.LOCAL_DEMO,
+                externalReference,
+                seed.treatmentCostInformation(),
+                Instant.now(clock))
+                : new AppointmentSlot(
+                practice,
+                resources.location(),
+                resources.doctor(),
+                resources.room(),
                 seed.specialty(),
                 seed.appointmentType(),
                 startsAt,
@@ -442,6 +547,12 @@ public class DemoDataInitializer implements ApplicationRunner {
             double longitude,
             Set<SupportedLanguage> treatmentLanguages,
             List<SlotSeed> slots) {
+    }
+
+    private record DemoResources(
+            PracticeLocation location,
+            PracticeDoctor doctor,
+            PracticeRoom room) {
     }
 
     private record SlotSeed(

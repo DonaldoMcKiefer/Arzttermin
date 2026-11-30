@@ -629,6 +629,12 @@ public class PatientView extends Composite<Div> implements HasDynamicTitle {
         details.add(
                 fact(VaadinIcon.MAP_MARKER, t("patient.fact.distance"),
                         t("patient.value.distance_km", availability.distanceKm())),
+                fact(VaadinIcon.MAP_MARKER, t("patient.fact.location"),
+                        resourceValue(availability.locationName())),
+                fact(VaadinIcon.STETHOSCOPE, t("patient.fact.doctor"),
+                        resourceValue(availability.doctorName())),
+                fact(VaadinIcon.OFFICE, t("patient.fact.room"),
+                        resourceValue(availability.roomName())),
                 fact(VaadinIcon.CREDIT_CARD, t("patient.fact.accepted_billing"),
                         UiFormat.billing(availability.acceptedBillingTypes())),
                 fact(VaadinIcon.CHECK_CIRCLE, t("patient.fact.requested_billing"),
@@ -768,6 +774,9 @@ public class PatientView extends Composite<Div> implements HasDynamicTitle {
         Div meta = new Div();
         meta.addClassName("offer-meta");
         meta.add(
+                new Span(t("patient.fact.location") + ": " + resourceValue(offer.locationName())),
+                new Span(t("patient.fact.doctor") + ": " + resourceValue(offer.doctorName())),
+                new Span(t("patient.fact.room") + ": " + resourceValue(offer.roomName())),
                 new Span(t("patient.offer.billing", UiFormat.billingType(offer.billingType()))),
                 new Span(t("patient.offer.practice_languages", languages(offer.practiceTreatmentLanguages()))),
                 new Span(t("patient.offer.requested_language",
@@ -900,6 +909,12 @@ public class PatientView extends Composite<Div> implements HasDynamicTitle {
                 fact(VaadinIcon.STETHOSCOPE, t("patient.fact.appointment_type"),
                         t("patient.appointment.type_duration",
                                 UiFormat.appointmentType(booking.appointmentType()), booking.durationMinutes())),
+                fact(VaadinIcon.MAP_MARKER, t("patient.fact.location"),
+                        resourceValue(booking.locationName())),
+                fact(VaadinIcon.STETHOSCOPE, t("patient.fact.doctor"),
+                        resourceValue(booking.doctorName())),
+                fact(VaadinIcon.OFFICE, t("patient.fact.room"),
+                        resourceValue(booking.roomName())),
                 fact(VaadinIcon.GLOBE, t("patient.fact.practice_languages"),
                         languages(booking.practiceTreatmentLanguages())),
                 fact(VaadinIcon.GLOBE, t("patient.fact.requested_language"),
@@ -1032,6 +1047,10 @@ public class PatientView extends Composite<Div> implements HasDynamicTitle {
                 .map(UiFormat::language)
                 .sorted()
                 .collect(Collectors.joining(", "));
+    }
+
+    private String resourceValue(String value) {
+        return value == null || value.isBlank() ? "–" : value;
     }
 
     private String yesNo(boolean value) {

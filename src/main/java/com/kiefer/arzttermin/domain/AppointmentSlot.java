@@ -39,6 +39,18 @@ public class AppointmentSlot {
     @JoinColumn(name = "recurring_quota_id")
     private RecurringSlotQuota recurringQuota;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "location_id")
+    private PracticeLocation location;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "doctor_id")
+    private PracticeDoctor doctor;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "room_id")
+    private PracticeRoom room;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "specialty", nullable = false, length = 50)
     private Specialty specialty;
@@ -105,6 +117,9 @@ public class AppointmentSlot {
         RecurringSlotQuota quota = Objects.requireNonNull(recurringQuota, "recurringQuota");
         AppointmentSlot slot = new AppointmentSlot(
                 quota.getPractice(),
+                quota.getLocation(),
+                quota.getDoctor(),
+                quota.getRoom(),
                 quota.getSpecialty(),
                 quota.getAppointmentType(),
                 startAt,
@@ -129,12 +144,52 @@ public class AppointmentSlot {
                 treatmentCostInformation, Instant.now());
     }
 
+    public AppointmentSlot(
+            Practice practice,
+            PracticeLocation location,
+            PracticeDoctor doctor,
+            PracticeRoom room,
+            Specialty specialty,
+            AppointmentType appointmentType,
+            LocalDateTime startAt,
+            int durationMinutes,
+            Set<BillingType> acceptedBillingTypes,
+            boolean acceptsNewPatients,
+            CalendarSource calendarSource,
+            String externalCalendarReference,
+            String treatmentCostInformation) {
+        this(practice, location, doctor, room, specialty, appointmentType, startAt, durationMinutes,
+                acceptedBillingTypes, acceptsNewPatients, calendarSource, externalCalendarReference,
+                treatmentCostInformation, Instant.now());
+    }
+
     public AppointmentSlot(Practice practice, Specialty specialty, AppointmentType appointmentType,
                            LocalDateTime startAt, int durationMinutes,
                            Set<BillingType> acceptedBillingTypes, boolean acceptsNewPatients,
                            CalendarSource calendarSource, String externalCalendarReference,
                            String treatmentCostInformation, Instant createdAt) {
+        this(practice, null, null, null, specialty, appointmentType, startAt, durationMinutes,
+                acceptedBillingTypes, acceptsNewPatients, calendarSource, externalCalendarReference,
+                treatmentCostInformation, createdAt);
+    }
+
+    public AppointmentSlot(
+            Practice practice,
+            PracticeLocation location,
+            PracticeDoctor doctor,
+            PracticeRoom room,
+            Specialty specialty,
+            AppointmentType appointmentType,
+            LocalDateTime startAt,
+            int durationMinutes,
+            Set<BillingType> acceptedBillingTypes,
+            boolean acceptsNewPatients,
+            CalendarSource calendarSource,
+            String externalCalendarReference,
+            String treatmentCostInformation,
+            Instant createdAt) {
         this.practice = Objects.requireNonNull(practice, "practice");
+        assignResources(location, doctor, room);
         this.specialty = Objects.requireNonNull(specialty, "specialty");
         this.appointmentType = Objects.requireNonNull(appointmentType, "appointmentType");
         this.startAt = Objects.requireNonNull(startAt, "startAt");
@@ -157,6 +212,9 @@ public class AppointmentSlot {
     public UUID getId() { return id; }
     public Practice getPractice() { return practice; }
     public RecurringSlotQuota getRecurringQuota() { return recurringQuota; }
+    public PracticeLocation getLocation() { return location; }
+    public PracticeDoctor getDoctor() { return doctor; }
+    public PracticeRoom getRoom() { return room; }
     public Specialty getSpecialty() { return specialty; }
     public AppointmentType getAppointmentType() { return appointmentType; }
     public LocalDateTime getStartAt() { return startAt; }
@@ -169,6 +227,27 @@ public class AppointmentSlot {
     public SlotStatus getStatus() { return status; }
     public Instant getCreatedAt() { return createdAt; }
     public long getVersion() { return version; }
+
+    public void assignResources(
+            PracticeLocation location,
+            PracticeDoctor doctor,
+            PracticeRoom room) {
+        PracticeLocation effectiveLocation = location;
+        if (room != null && effectiveLocation == null) {
+            effectiveLocation = room.getLocation();
+        }
+        requireResourcePractice(effectiveLocation == null ? null : effectiveLocation.getPractice(), "location");
+        requireResourcePractice(doctor == null ? null : doctor.getPractice(), "doctor");
+        requireResourcePractice(room == null ? null : room.getPractice(), "room");
+        if (room != null && effectiveLocation != null
+                && !sameResource(effectiveLocation.getId(), room.getLocation().getId(),
+                effectiveLocation, room.getLocation())) {
+            throw new IllegalArgumentException("room must belong to the selected location");
+        }
+        this.location = effectiveLocation;
+        this.doctor = doctor;
+        this.room = room;
+    }
 
     public void markOffered() {
         requireStatus(SlotStatus.AVAILABLE);
@@ -206,5 +285,17 @@ public class AppointmentSlot {
             throw new IllegalArgumentException(field + " must not be blank");
         }
         return value.trim();
+    }
+
+    private void requireResourcePractice(Practice resourcePractice, String resourceName) {
+        if (resourcePractice == null || practice == resourcePractice) return;
+        if (practice.getId() == null || resourcePractice.getId() == null
+                || !practice.getId().equals(resourcePractice.getId())) {
+            throw new IllegalArgumentException(resourceName + " must belong to the slot practice");
+        }
+    }
+
+    private static boolean sameResource(UUID firstId, UUID secondId, Object first, Object second) {
+        return first == second || firstId != null && firstId.equals(secondId);
     }
 }

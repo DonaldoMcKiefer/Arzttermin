@@ -30,7 +30,8 @@ public final class PortalViews {
             int durationMinutes, Set<BillingType> acceptedBillingTypes, boolean acceptsNewPatients,
             Set<SupportedLanguage> practiceTreatmentLanguages, SupportedLanguage requestedTreatmentLanguage,
             BillingType requestedBillingType, double distanceKm, int portalFeeCents,
-            String treatmentCostInformation) {
+            String treatmentCostInformation,
+            UUID locationId, String locationName, String doctorName, String roomName) {
     }
 
     public record PatientOfferView(
@@ -38,18 +39,39 @@ public final class PortalViews {
             Specialty specialty, AppointmentType appointmentType, LocalDateTime startsAt, int durationMinutes,
             Set<SupportedLanguage> practiceTreatmentLanguages, SupportedLanguage requestedTreatmentLanguage,
             BillingType billingType, int portalFeeCents, String treatmentCostInformation,
-            LocalDateTime expiresAt, OfferStatus status) {
+            LocalDateTime expiresAt, OfferStatus status,
+            UUID locationId, String locationName, String doctorName, String roomName) {
     }
 
     public record PatientBookingView(
             UUID id, UUID requestId, UUID offerId, String practiceName, String practiceAddress,
             AppointmentType appointmentType, LocalDateTime startsAt, int durationMinutes,
             Set<SupportedLanguage> practiceTreatmentLanguages, SupportedLanguage requestedTreatmentLanguage,
-            BookingStatus status, int portalFeeCents, FeeStatus feeStatus, String paymentReference) {
+            BookingStatus status, int portalFeeCents, FeeStatus feeStatus, String paymentReference,
+            UUID locationId, String locationName, String doctorName, String roomName) {
     }
 
     public record PracticeProfileView(
             UUID id, String name, Set<SupportedLanguage> treatmentLanguages) {
+    }
+
+    public record PracticeResourcesView(
+            List<PracticeLocationView> locations,
+            List<PracticeDoctorView> doctors,
+            List<PracticeRoomView> rooms) {
+    }
+
+    public record PracticeLocationView(
+            UUID id, String name, String street, String postalCode, String city,
+            boolean primaryLocation, boolean active) {
+    }
+
+    public record PracticeDoctorView(
+            UUID id, String displayName, boolean active) {
+    }
+
+    public record PracticeRoomView(
+            UUID id, String name, UUID locationId, String locationName, boolean active) {
     }
 
     /** Aggregate only: intentionally exposes no request or patient identifiers. */
@@ -61,13 +83,17 @@ public final class PortalViews {
             UUID id, Specialty specialty, AppointmentType appointmentType, LocalDateTime startsAt,
             int durationMinutes, Set<BillingType> acceptedBillingTypes, boolean acceptsNewPatients,
             String treatmentCostInformation, SlotStatus status, String calendarSourceLabel,
-            UUID activeOfferId, OfferStatus activeOfferStatus, UUID bookingId, BookingStatus bookingStatus) {
+            UUID activeOfferId, OfferStatus activeOfferStatus, UUID bookingId, BookingStatus bookingStatus,
+            UUID locationId, String locationName, UUID doctorId, String doctorName,
+            UUID roomId, String roomName) {
     }
 
     public record PracticeAppointmentView(
             UUID id, String patientReference, Specialty specialty, AppointmentType appointmentType,
             LocalDateTime startsAt, int durationMinutes, PracticeAppointmentStatus status,
-            UUID releasedSlotId, SlotStatus releasedSlotStatus) {
+            UUID releasedSlotId, SlotStatus releasedSlotStatus,
+            UUID locationId, String locationName, UUID doctorId, String doctorName,
+            UUID roomId, String roomName) {
     }
 
     public record RecurringSlotQuotaView(
@@ -77,7 +103,24 @@ public final class PortalViews {
             LocalDate validFrom, LocalDate validUntil,
             Set<BillingType> acceptedBillingTypes, boolean acceptsNewPatients,
             String treatmentCostInformation, RecurringSlotQuotaStatus status,
-            int generatedSlotCount, int skippedConflictCount, Instant createdAt) {
+            int generatedSlotCount, int skippedConflictCount, Instant createdAt,
+            UUID locationId, String locationName, UUID doctorId, String doctorName,
+            UUID roomId, String roomName) {
+
+        public RecurringSlotQuotaView(
+                UUID id, Specialty specialty, AppointmentType appointmentType,
+                DayOfWeek weekday, LocalTime firstStartTime,
+                int durationMinutes, int slotsPerOccurrence,
+                LocalDate validFrom, LocalDate validUntil,
+                Set<BillingType> acceptedBillingTypes, boolean acceptsNewPatients,
+                String treatmentCostInformation, RecurringSlotQuotaStatus status,
+                int generatedSlotCount, int skippedConflictCount, Instant createdAt) {
+            this(id, specialty, appointmentType, weekday, firstStartTime,
+                    durationMinutes, slotsPerOccurrence, validFrom, validUntil,
+                    acceptedBillingTypes, acceptsNewPatients, treatmentCostInformation,
+                    status, generatedSlotCount, skippedConflictCount, createdAt,
+                    null, "", null, "", null, "");
+        }
     }
 
     /** Intentionally contains neither service tier nor portal fee. */

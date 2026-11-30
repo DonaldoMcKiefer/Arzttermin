@@ -15,7 +15,7 @@ import java.util.UUID;
 
 public interface PracticeAppointmentRepository extends JpaRepository<PracticeAppointment, UUID> {
 
-    @EntityGraph(attributePaths = {"practice", "releasedSlot"})
+    @EntityGraph(attributePaths = {"practice", "releasedSlot", "location", "doctor", "room"})
     List<PracticeAppointment> findByPractice_UsernameOrderByStartsAtAsc(String username);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

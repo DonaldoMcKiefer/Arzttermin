@@ -37,6 +37,18 @@ public class RecurringSlotQuota {
     @JoinColumn(name = "practice_id", nullable = false)
     private Practice practice;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "location_id")
+    private PracticeLocation location;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "doctor_id")
+    private PracticeDoctor doctor;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "room_id")
+    private PracticeRoom room;
+
     @Column(name = "idempotency_key", nullable = false, updatable = false)
     private UUID idempotencyKey;
 
@@ -115,7 +127,31 @@ public class RecurringSlotQuota {
             boolean acceptsNewPatients,
             String treatmentCostInformation,
             Instant createdAt) {
+        this(practice, null, null, null, idempotencyKey, specialty, appointmentType, weekday,
+                firstStartTime, durationMinutes, slotsPerOccurrence, validFrom, validUntil,
+                acceptedBillingTypes, acceptsNewPatients, treatmentCostInformation, createdAt);
+    }
+
+    public RecurringSlotQuota(
+            Practice practice,
+            PracticeLocation location,
+            PracticeDoctor doctor,
+            PracticeRoom room,
+            UUID idempotencyKey,
+            Specialty specialty,
+            AppointmentType appointmentType,
+            DayOfWeek weekday,
+            LocalTime firstStartTime,
+            int durationMinutes,
+            int slotsPerOccurrence,
+            LocalDate validFrom,
+            LocalDate validUntil,
+            Set<BillingType> acceptedBillingTypes,
+            boolean acceptsNewPatients,
+            String treatmentCostInformation,
+            Instant createdAt) {
         this.practice = Objects.requireNonNull(practice, "practice");
+        assignResources(location, doctor, room);
         this.idempotencyKey = Objects.requireNonNull(idempotencyKey, "idempotencyKey");
         this.specialty = Objects.requireNonNull(specialty, "specialty");
         this.appointmentType = Objects.requireNonNull(appointmentType, "appointmentType");
@@ -136,6 +172,9 @@ public class RecurringSlotQuota {
 
     public UUID getId() { return id; }
     public Practice getPractice() { return practice; }
+    public PracticeLocation getLocation() { return location; }
+    public PracticeDoctor getDoctor() { return doctor; }
+    public PracticeRoom getRoom() { return room; }
     public UUID getIdempotencyKey() { return idempotencyKey; }
     public Specialty getSpecialty() { return specialty; }
     public AppointmentType getAppointmentType() { return appointmentType; }
@@ -155,6 +194,27 @@ public class RecurringSlotQuota {
     public int getSkippedSlotCount() { return skippedSlotCount; }
     public Instant getCreatedAt() { return createdAt; }
     public long getVersion() { return version; }
+
+    public void assignResources(
+            PracticeLocation location,
+            PracticeDoctor doctor,
+            PracticeRoom room) {
+        PracticeLocation effectiveLocation = location;
+        if (room != null && effectiveLocation == null) {
+            effectiveLocation = room.getLocation();
+        }
+        requireResourcePractice(effectiveLocation == null ? null : effectiveLocation.getPractice(), "location");
+        requireResourcePractice(doctor == null ? null : doctor.getPractice(), "doctor");
+        requireResourcePractice(room == null ? null : room.getPractice(), "room");
+        if (room != null && effectiveLocation != null
+                && !sameResource(effectiveLocation.getId(), room.getLocation().getId(),
+                effectiveLocation, room.getLocation())) {
+            throw new IllegalArgumentException("room must belong to the selected location");
+        }
+        this.location = effectiveLocation;
+        this.doctor = doctor;
+        this.room = room;
+    }
 
     public void markGenerated(int generatedSlotCount, int skippedSlotCount) {
         if (generatedSlotCount < 0 || skippedSlotCount < 0) {
@@ -215,5 +275,17 @@ public class RecurringSlotQuota {
             throw new IllegalArgumentException(field + " must not exceed " + maximumLength + " characters");
         }
         return normalized;
+    }
+
+    private void requireResourcePractice(Practice resourcePractice, String resourceName) {
+        if (resourcePractice == null || practice == resourcePractice) return;
+        if (practice.getId() == null || resourcePractice.getId() == null
+                || !practice.getId().equals(resourcePractice.getId())) {
+            throw new IllegalArgumentException(resourceName + " must belong to the recurring quota practice");
+        }
+    }
+
+    private static boolean sameResource(UUID firstId, UUID secondId, Object first, Object second) {
+        return first == second || firstId != null && firstId.equals(secondId);
     }
 }

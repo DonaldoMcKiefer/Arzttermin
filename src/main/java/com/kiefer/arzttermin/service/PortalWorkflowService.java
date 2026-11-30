@@ -10,6 +10,9 @@ import com.kiefer.arzttermin.service.dto.ContactCommand;
 import com.kiefer.arzttermin.service.dto.DeactivateRecurringSlotQuotaResult;
 import com.kiefer.arzttermin.service.dto.PortalViews;
 import com.kiefer.arzttermin.service.dto.PracticeAppointmentCommand;
+import com.kiefer.arzttermin.service.dto.PracticeDoctorCommand;
+import com.kiefer.arzttermin.service.dto.PracticeLocationCommand;
+import com.kiefer.arzttermin.service.dto.PracticeRoomCommand;
 import com.kiefer.arzttermin.service.dto.RecurringSlotConflictDecision;
 import com.kiefer.arzttermin.service.dto.RecurringSlotConflictItemView;
 import com.kiefer.arzttermin.service.dto.RecurringSlotConflictKind;
@@ -51,6 +54,9 @@ public class PortalWorkflowService {
     private final Duration offerValidity;
     private final PatientProfileRepository patientProfiles;
     private final PracticeRepository practices;
+    private final PracticeLocationRepository practiceLocations;
+    private final PracticeDoctorRepository practiceDoctors;
+    private final PracticeRoomRepository practiceRooms;
     private final SearchRequestRepository searchRequests;
     private final AppointmentSlotRepository slots;
     private final AppointmentOfferRepository offers;
@@ -69,6 +75,9 @@ public class PortalWorkflowService {
             @Value("${terminradar.offer-validity-minutes:30}") long offerValidityMinutes,
             PatientProfileRepository patientProfiles,
             PracticeRepository practices,
+            PracticeLocationRepository practiceLocations,
+            PracticeDoctorRepository practiceDoctors,
+            PracticeRoomRepository practiceRooms,
             SearchRequestRepository searchRequests,
             AppointmentSlotRepository slots,
             AppointmentOfferRepository offers,
@@ -85,6 +94,9 @@ public class PortalWorkflowService {
         this.offerValidity = Duration.ofMinutes(offerValidityMinutes);
         this.patientProfiles = patientProfiles;
         this.practices = practices;
+        this.practiceLocations = practiceLocations;
+        this.practiceDoctors = practiceDoctors;
+        this.practiceRooms = practiceRooms;
         this.searchRequests = searchRequests;
         this.slots = slots;
         this.offers = offers;
@@ -243,6 +255,72 @@ public class PortalWorkflowService {
 
     @PreAuthorize("hasRole('PRACTICE')")
     @Transactional
+    public PortalViews.PracticeResourcesView ownPracticeResources() {
+        String username = currentActor.username();
+        Practice practice = practices.findByUsernameForUpdate(username)
+                .orElseThrow(() -> new PortalException("Für dieses Demokonto fehlt die Praxis."));
+        ensureDefaultResources(practice);
+        return toPracticeResourcesView(username);
+    }
+
+    @PreAuthorize("hasRole('PRACTICE')")
+    @Transactional
+    public UUID createPracticeLocation(PracticeLocationCommand command) {
+        Objects.requireNonNull(command, "command");
+        String username = currentActor.username();
+        Practice practice = practices.findByUsernameForUpdate(username)
+                .orElseThrow(() -> new PortalException("Für dieses Demokonto fehlt die Praxis."));
+        ensureDefaultResources(practice);
+        if (practiceLocations.existsByPractice_IdAndNameIgnoreCase(practice.getId(), command.name())) {
+            throw new PortalException("Ein Standort mit diesem Namen ist bereits vorhanden.");
+        }
+        PostalCodeGeoService.GeoPoint point = geoService.resolve(command.postalCode())
+                .orElse(new PostalCodeGeoService.GeoPoint(
+                        practice.getLatitude(), practice.getLongitude()));
+        PracticeLocation location = practiceLocations.saveAndFlush(new PracticeLocation(
+                practice, command.name(), command.street(), command.postalCode(), command.city(),
+                point.latitude(), point.longitude(), false));
+        return location.getId();
+    }
+
+    @PreAuthorize("hasRole('PRACTICE')")
+    @Transactional
+    public UUID createPracticeDoctor(PracticeDoctorCommand command) {
+        Objects.requireNonNull(command, "command");
+        String username = currentActor.username();
+        Practice practice = practices.findByUsernameForUpdate(username)
+                .orElseThrow(() -> new PortalException("Für dieses Demokonto fehlt die Praxis."));
+        ensureDefaultResources(practice);
+        if (practiceDoctors.existsByPractice_IdAndDisplayNameIgnoreCase(
+                practice.getId(), command.displayName())) {
+            throw new PortalException("Ein Arzt mit diesem Namen ist bereits vorhanden.");
+        }
+        return practiceDoctors.saveAndFlush(
+                new PracticeDoctor(practice, command.displayName())).getId();
+    }
+
+    @PreAuthorize("hasRole('PRACTICE')")
+    @Transactional
+    public UUID createPracticeRoom(PracticeRoomCommand command) {
+        Objects.requireNonNull(command, "command");
+        String username = currentActor.username();
+        Practice practice = practices.findByUsernameForUpdate(username)
+                .orElseThrow(() -> new PortalException("Für dieses Demokonto fehlt die Praxis."));
+        ensureDefaultResources(practice);
+        PracticeLocation location = practiceLocations
+                .findByIdAndPractice_Username(command.locationId(), username)
+                .filter(PracticeLocation::isActive)
+                .orElseThrow(() -> new PortalException(
+                        "Der ausgewählte Standort wurde nicht gefunden oder ist nicht aktiv."));
+        if (practiceRooms.existsByLocation_IdAndNameIgnoreCase(location.getId(), command.name())) {
+            throw new PortalException("Ein Raum mit diesem Namen ist an diesem Standort bereits vorhanden.");
+        }
+        return practiceRooms.saveAndFlush(
+                new PracticeRoom(practice, location, command.name())).getId();
+    }
+
+    @PreAuthorize("hasRole('PRACTICE')")
+    @Transactional
     public PortalViews.PracticeProfileView updatePracticeTreatmentLanguages(
             Set<SupportedLanguage> treatmentLanguages) {
         Practice practice = practices.findByUsername(currentActor.username())
@@ -257,8 +335,15 @@ public class PortalWorkflowService {
         Practice practice = practices.findByUsernameForUpdate(currentActor.username())
                 .orElseThrow(() -> new PortalException("Für dieses Demokonto fehlt die Praxis."));
         requireFuturePracticeAppointment(command.startsAt());
+        SchedulingResources resources = resolveSchedulingResources(
+                practice, command.locationId(), command.doctorId(), command.roomId());
+        assertNoSchedulingConflict(
+                practice, resources, command.startsAt(), command.durationMinutes(), null, null);
         PracticeAppointment appointment = new PracticeAppointment(
                 practice,
+                resources.location(),
+                resources.doctor(),
+                resources.room(),
                 command.patientReference(),
                 command.specialty(),
                 command.appointmentType(),
@@ -276,12 +361,20 @@ public class PortalWorkflowService {
             throw new PortalException("Nur geplante Bestandstermine können bearbeitet werden.");
         }
         requireFuturePracticeAppointment(command.startsAt());
+        SchedulingResources resources = resolveSchedulingResources(
+                appointment.getPractice(), command.locationId(), command.doctorId(), command.roomId());
+        assertNoSchedulingConflict(
+                appointment.getPractice(), resources, command.startsAt(), command.durationMinutes(),
+                appointment.getId(), null);
         appointment.update(
                 command.patientReference(),
                 command.specialty(),
                 command.appointmentType(),
                 command.startsAt(),
-                command.durationMinutes());
+                command.durationMinutes(),
+                resources.location(),
+                resources.doctor(),
+                resources.room());
     }
 
     @PreAuthorize("hasRole('PRACTICE')")
@@ -313,12 +406,19 @@ public class PortalWorkflowService {
             throw new PortalException("Ein abgesagter Bestandstermin kann nicht mehr freigegeben werden.");
         }
         requireFuturePracticeAppointment(appointment.getStartsAt());
+        SchedulingResources resources = resourcesForAppointment(appointment);
+        assertNoSchedulingConflict(
+                appointment.getPractice(), resources, appointment.getStartsAt(),
+                appointment.getDurationMinutes(), appointment.getId(), null);
 
         String treatmentCost = command.treatmentCostInformation().isBlank()
                 ? defaultTreatmentCostText(command.acceptedBillingTypes())
                 : command.treatmentCostInformation();
         AppointmentSlot slot = slots.saveAndFlush(new AppointmentSlot(
                 appointment.getPractice(),
+                resources.location(),
+                resources.doctor(),
+                resources.room(),
                 appointment.getSpecialty(),
                 appointment.getAppointmentType(),
                 appointment.getStartsAt(),
@@ -345,12 +445,14 @@ public class PortalWorkflowService {
     }
 
     @PreAuthorize("hasRole('PRACTICE')")
-    @Transactional(readOnly = true)
+    @Transactional
     public RecurringSlotQuotaPreview previewRecurringSlotQuota(RecurringSlotQuotaCommand command) {
         Objects.requireNonNull(command, "command");
         String username = currentActor.username();
-        practices.findByUsername(username)
+        Practice practice = practices.findByUsernameForUpdate(username)
                 .orElseThrow(() -> new PortalException("Für dieses Demokonto fehlt die Praxis."));
+        SchedulingResources resources = resolveSchedulingResources(
+                practice, command.locationId(), command.doctorId(), command.roomId());
         List<RecurringCandidate> candidates = validatedRecurringCandidates(command);
         if (recurringSlotQuotas
                 .findByPractice_UsernameAndIdempotencyKey(username, command.idempotencyKey())
@@ -360,7 +462,7 @@ public class PortalWorkflowService {
 
         RecurringConflictSources sources = recurringConflictSources(username, command, false);
         List<RecurringSlotConflictView> conflicts = candidates.stream()
-                .map(candidate -> recurringConflict(candidate, sources))
+                .map(candidate -> recurringConflict(candidate, sources, resources))
                 .filter(conflict -> !conflict.isEmpty())
                 .map(this::toRecurringSlotConflictView)
                 .toList();
@@ -391,6 +493,8 @@ public class PortalWorkflowService {
             return recurringQuotaReceipt(existingQuota, true);
         }
 
+        SchedulingResources resources = resolveSchedulingResources(
+                practice, command.locationId(), command.doctorId(), command.roomId());
         List<RecurringCandidate> candidates = validatedRecurringCandidates(command);
         Map<LocalDateTime, RecurringSlotConflictDecision> decisionsByStart =
                 recurringConflictDecisions(conflictDecisions, candidates);
@@ -401,7 +505,7 @@ public class PortalWorkflowService {
         int skippedConflicts = 0;
         for (RecurringCandidate candidate : candidates) {
             RecurringSlotConflictDecision decision = decisionsByStart.get(candidate.startAt());
-            CandidateConflict conflict = recurringConflict(candidate, sources);
+            CandidateConflict conflict = recurringConflict(candidate, sources, resources);
 
             if (decision != null
                     && decision.resolution() == RecurringSlotConflictResolution.SKIP_RECURRING) {
@@ -432,6 +536,9 @@ public class PortalWorkflowService {
                 : command.treatmentCostInformation();
         RecurringSlotQuota quota = recurringSlotQuotas.saveAndFlush(new RecurringSlotQuota(
                 practice,
+                resources.location(),
+                resources.doctor(),
+                resources.room(),
                 command.idempotencyKey(),
                 command.specialty(),
                 command.appointmentType(),
@@ -522,10 +629,15 @@ public class PortalWorkflowService {
         if (!command.startsAt().isAfter(LocalDateTime.now(clock))) {
             throw new PortalException("Ein freier Termin muss in der Zukunft liegen.");
         }
+        SchedulingResources resources = resolveSchedulingResources(
+                practice, command.locationId(), command.doctorId(), command.roomId());
+        assertNoSchedulingConflict(
+                practice, resources, command.startsAt(), command.durationMinutes(), null, null);
         String treatmentCost = command.treatmentCostInformation().isBlank()
                 ? defaultTreatmentCostText(command.acceptedBillingTypes()) : command.treatmentCostInformation();
         AppointmentSlot slot = slots.saveAndFlush(new AppointmentSlot(
-                practice, command.specialty(), command.appointmentType(), command.startsAt(),
+                practice, resources.location(), resources.doctor(), resources.room(),
+                command.specialty(), command.appointmentType(), command.startsAt(),
                 command.durationMinutes(), command.acceptedBillingTypes(), command.acceptsNewPatients(),
                 CalendarSource.LOCAL_DEMO, "LOCAL-DEMO-" + UUID.randomUUID(), treatmentCost));
         calendarGateway.publish(new PracticeCalendarGateway.PublishSlotCommand(
@@ -760,7 +872,8 @@ public class PortalWorkflowService {
         if (request.isNewPatient() && !slot.isAcceptsNewPatients()) return false;
         if (request.getTreatmentLanguage() != null
                 && !slot.getPractice().getTreatmentLanguages().contains(request.getTreatmentLanguage())) return false;
-        if (!geoService.isWithinRadius(request.getPostalCode(), slot.getPractice().getPostalCode(), request.getRadiusKm())) return false;
+        if (!geoService.isWithinRadius(
+                request.getPostalCode(), slotPostalCode(slot), request.getRadiusKm())) return false;
         if (!request.isAvailableFor(slot.getStartAt(), slot.getDurationMinutes())) return false;
         if (request.getNeededBy() != null && slot.getStartAt().toLocalDate().isAfter(request.getNeededBy())) return false;
         long hoursUntilSlot = ChronoUnit.HOURS.between(LocalDateTime.now(clock), slot.getStartAt());
@@ -781,24 +894,28 @@ public class PortalWorkflowService {
         AppointmentSlot slot = offer.getAppointmentSlot();
         SearchRequest request = offer.getSearchRequest();
         return new PortalViews.PatientOfferView(
-                offer.getId(), request.getId(), slot.getPractice().getName(), slot.getPractice().getFullAddress(),
+                offer.getId(), request.getId(), slot.getPractice().getName(), slotAddress(slot),
                 slot.getSpecialty(), slot.getAppointmentType(), slot.getStartAt(), slot.getDurationMinutes(),
                 Set.copyOf(offer.getOfferedTreatmentLanguages()), request.getTreatmentLanguage(),
                 request.getBillingType(), request.getServiceTier().getFeeCents(),
-                slot.getTreatmentCostInformation(), local(offer.getExpiresAt()), offer.getStatus());
+                slot.getTreatmentCostInformation(), local(offer.getExpiresAt()), offer.getStatus(),
+                resourceId(slot.getLocation()), slotLocationName(slot),
+                resourceName(slot.getDoctor()), resourceName(slot.getRoom()));
     }
 
     private PortalViews.PatientAvailabilityView toPatientAvailabilityView(
             AppointmentSlot slot, SearchRequest request) {
         double distance = geoService.distanceInKilometers(
-                request.getPostalCode(), slot.getPractice().getPostalCode());
+                request.getPostalCode(), slotPostalCode(slot));
         return new PortalViews.PatientAvailabilityView(
                 slot.getId(), request.getId(), slot.getPractice().getName(),
-                slot.getPractice().getFullAddress(), slot.getSpecialty(), slot.getAppointmentType(),
+                slotAddress(slot), slot.getSpecialty(), slot.getAppointmentType(),
                 slot.getStartAt(), slot.getDurationMinutes(), Set.copyOf(slot.getAcceptedBillingTypes()),
                 slot.isAcceptsNewPatients(), Set.copyOf(slot.getPractice().getTreatmentLanguages()),
                 request.getTreatmentLanguage(), request.getBillingType(), roundDistance(distance),
-                request.getServiceTier().getFeeCents(), slot.getTreatmentCostInformation());
+                request.getServiceTier().getFeeCents(), slot.getTreatmentCostInformation(),
+                resourceId(slot.getLocation()), slotLocationName(slot),
+                resourceName(slot.getDoctor()), resourceName(slot.getRoom()));
     }
 
     private PortalViews.PatientBookingView toPatientBookingView(Booking booking) {
@@ -807,16 +924,40 @@ public class PortalWorkflowService {
         AppointmentSlot slot = booking.getAppointmentSlot();
         return new PortalViews.PatientBookingView(
                 booking.getId(), booking.getSearchRequest().getId(), booking.getAppointmentOffer().getId(),
-                slot.getPractice().getName(), slot.getPractice().getFullAddress(), slot.getAppointmentType(),
+                slot.getPractice().getName(), slotAddress(slot), slot.getAppointmentType(),
                 slot.getStartAt(), slot.getDurationMinutes(),
                 Set.copyOf(booking.getAppointmentOffer().getOfferedTreatmentLanguages()),
                 booking.getSearchRequest().getTreatmentLanguage(), booking.getStatus(), fee.getAmountCents(),
-                fee.getStatus(), fee.getProviderReference());
+                fee.getStatus(), fee.getProviderReference(),
+                resourceId(slot.getLocation()), slotLocationName(slot),
+                resourceName(slot.getDoctor()), resourceName(slot.getRoom()));
     }
 
     private PortalViews.PracticeProfileView toPracticeProfileView(Practice practice) {
         return new PortalViews.PracticeProfileView(
                 practice.getId(), practice.getName(), Set.copyOf(practice.getTreatmentLanguages()));
+    }
+
+    private PortalViews.PracticeResourcesView toPracticeResourcesView(String username) {
+        List<PortalViews.PracticeLocationView> locations = practiceLocations
+                .findByPractice_UsernameOrderByPrimaryLocationDescNameAsc(username).stream()
+                .map(location -> new PortalViews.PracticeLocationView(
+                        location.getId(), location.getName(), location.getStreet(),
+                        location.getPostalCode(), location.getCity(),
+                        location.isPrimaryLocation(), location.isActive()))
+                .toList();
+        List<PortalViews.PracticeDoctorView> doctors = practiceDoctors
+                .findByPractice_UsernameOrderByDisplayNameAsc(username).stream()
+                .map(doctor -> new PortalViews.PracticeDoctorView(
+                        doctor.getId(), doctor.getDisplayName(), doctor.isActive()))
+                .toList();
+        List<PortalViews.PracticeRoomView> rooms = practiceRooms
+                .findByPractice_UsernameOrderByLocation_NameAscNameAsc(username).stream()
+                .map(room -> new PortalViews.PracticeRoomView(
+                        room.getId(), room.getName(), room.getLocation().getId(),
+                        room.getLocation().getName(), room.isActive()))
+                .toList();
+        return new PortalViews.PracticeResourcesView(locations, doctors, rooms);
     }
 
     private PortalViews.PracticeAppointmentView toPracticeAppointmentView(PracticeAppointment appointment) {
@@ -830,7 +971,10 @@ public class PortalWorkflowService {
                 appointment.getDurationMinutes(),
                 appointment.getStatus(),
                 releasedSlot == null ? null : releasedSlot.getId(),
-                releasedSlot == null ? null : releasedSlot.getStatus());
+                releasedSlot == null ? null : releasedSlot.getStatus(),
+                resourceId(appointment.getLocation()), resourceName(appointment.getLocation()),
+                resourceId(appointment.getDoctor()), resourceName(appointment.getDoctor()),
+                resourceId(appointment.getRoom()), resourceName(appointment.getRoom()));
     }
 
     private PortalViews.RecurringSlotQuotaView toRecurringSlotQuotaView(RecurringSlotQuota quota) {
@@ -850,7 +994,10 @@ public class PortalWorkflowService {
                 quota.getStatus(),
                 quota.getGeneratedSlotCount(),
                 quota.getSkippedSlotCount(),
-                quota.getCreatedAt());
+                quota.getCreatedAt(),
+                resourceId(quota.getLocation()), resourceName(quota.getLocation()),
+                resourceId(quota.getDoctor()), resourceName(quota.getDoctor()),
+                resourceId(quota.getRoom()), resourceName(quota.getRoom()));
     }
 
     private PortalViews.PracticeSlotView toPracticeSlotView(AppointmentSlot slot) {
@@ -861,11 +1008,14 @@ public class PortalWorkflowService {
                 slot.getDurationMinutes(), Set.copyOf(slot.getAcceptedBillingTypes()), slot.isAcceptsNewPatients(),
                 slot.getTreatmentCostInformation(), slot.getStatus(), calendarGateway.sourceLabel(),
                 activeOffer == null ? null : activeOffer.getId(), activeOffer == null ? null : activeOffer.getStatus(),
-                booking == null ? null : booking.getId(), booking == null ? null : booking.getStatus());
+                booking == null ? null : booking.getId(), booking == null ? null : booking.getStatus(),
+                resourceId(slot.getLocation()), resourceName(slot.getLocation()),
+                resourceId(slot.getDoctor()), resourceName(slot.getDoctor()),
+                resourceId(slot.getRoom()), resourceName(slot.getRoom()));
     }
 
     private PortalViews.PracticeMatchView toPracticeMatchView(AppointmentSlot slot, SearchRequest request) {
-        double distance = geoService.distanceInKilometers(request.getPostalCode(), slot.getPractice().getPostalCode());
+        double distance = geoService.distanceInKilometers(request.getPostalCode(), slotPostalCode(slot));
         return new PortalViews.PracticeMatchView(
                 request.getId(), request.getPatient().getDisplayName(), local(request.getCreatedAt()),
                 request.getSpecialty(), request.getAppointmentType(), request.getPostalCode() + " " + request.getLocationText(),
@@ -886,6 +1036,195 @@ public class PortalWorkflowService {
                 List.copyOf(request.getAvailabilityWindows()), request.getAvailabilityMode(),
                 request.getDateRangeAvailability(), request.getTreatmentLanguage(), request.getBillingType(),
                 request.getNeededBy(), request.getPersonalSearchStatus(), request.getStatus(), local(request.getCreatedAt()), contactViews);
+    }
+
+    private SchedulingResources ensureDefaultResources(Practice practice) {
+        PracticeLocation location = practiceLocations
+                .findByPractice_UsernameAndActiveTrueOrderByPrimaryLocationDescNameAsc(
+                        practice.getUsername()).stream()
+                .filter(PracticeLocation::isPrimaryLocation)
+                .findFirst()
+                .orElseGet(() -> practiceLocations.saveAndFlush(new PracticeLocation(
+                        practice,
+                        "Hauptstandort",
+                        practice.getStreet(),
+                        practice.getPostalCode(),
+                        practice.getCity(),
+                        practice.getLatitude(),
+                        practice.getLongitude(),
+                        true)));
+        PracticeDoctor doctor = practiceDoctors
+                .findByPractice_UsernameAndActiveTrueOrderByDisplayNameAsc(
+                        practice.getUsername()).stream()
+                .filter(candidate -> candidate.getDisplayName().equalsIgnoreCase("Praxis-Team"))
+                .findFirst()
+                .orElseGet(() -> practiceDoctors.saveAndFlush(
+                        new PracticeDoctor(practice, "Praxis-Team")));
+        PracticeRoom room = practiceRooms.findByLocation_IdAndActiveTrueOrderByNameAsc(location.getId())
+                .stream()
+                .filter(candidate -> candidate.getName().equalsIgnoreCase("Behandlungsraum 1"))
+                .findFirst()
+                .orElseGet(() -> practiceRooms.saveAndFlush(
+                        new PracticeRoom(practice, location, "Behandlungsraum 1")));
+        return new SchedulingResources(location, doctor, room);
+    }
+
+    private SchedulingResources resolveSchedulingResources(
+            Practice practice,
+            UUID locationId,
+            UUID doctorId,
+            UUID roomId) {
+        SchedulingResources defaults = ensureDefaultResources(practice);
+        String username = practice.getUsername();
+        PracticeRoom requestedRoom = roomId == null
+                ? null
+                : practiceRooms.findByIdAndPractice_Username(roomId, username)
+                .filter(PracticeRoom::isActive)
+                .orElseThrow(() -> new PortalException(
+                        "Der ausgewählte Raum wurde nicht gefunden oder ist nicht aktiv."));
+        PracticeLocation location;
+        if (locationId != null) {
+            location = practiceLocations.findByIdAndPractice_Username(locationId, username)
+                    .filter(PracticeLocation::isActive)
+                    .orElseThrow(() -> new PortalException(
+                            "Der ausgewählte Standort wurde nicht gefunden oder ist nicht aktiv."));
+        } else if (requestedRoom != null) {
+            location = requestedRoom.getLocation();
+            if (!location.isActive()) {
+                throw new PortalException(
+                        "Der zum ausgewählten Raum gehörende Standort ist nicht aktiv.");
+            }
+        } else {
+            location = defaults.location();
+        }
+        PracticeDoctor doctor = doctorId == null
+                ? defaults.doctor()
+                : practiceDoctors.findByIdAndPractice_Username(doctorId, username)
+                .filter(PracticeDoctor::isActive)
+                .orElseThrow(() -> new PortalException(
+                        "Der ausgewählte Arzt wurde nicht gefunden oder ist nicht aktiv."));
+        PracticeRoom room;
+        if (requestedRoom != null) {
+            room = requestedRoom;
+        } else {
+            room = practiceRooms.findByLocation_IdAndActiveTrueOrderByNameAsc(location.getId())
+                    .stream()
+                    .findFirst()
+                    .orElseThrow(() -> new PortalException(
+                            "Am ausgewählten Standort ist noch kein aktiver Raum vorhanden."));
+        }
+        if (!room.getLocation().getId().equals(location.getId())) {
+            throw new PortalException("Der ausgewählte Raum gehört nicht zum ausgewählten Standort.");
+        }
+        return new SchedulingResources(location, doctor, room);
+    }
+
+    private SchedulingResources resourcesForAppointment(PracticeAppointment appointment) {
+        if (appointment.getLocation() != null
+                && appointment.getDoctor() != null
+                && appointment.getRoom() != null) {
+            return new SchedulingResources(
+                    appointment.getLocation(), appointment.getDoctor(), appointment.getRoom());
+        }
+        SchedulingResources resources = resolveSchedulingResources(
+                appointment.getPractice(),
+                appointment.getLocation() == null ? null : appointment.getLocation().getId(),
+                appointment.getDoctor() == null ? null : appointment.getDoctor().getId(),
+                appointment.getRoom() == null ? null : appointment.getRoom().getId());
+        appointment.assignResources(resources.location(), resources.doctor(), resources.room());
+        return resources;
+    }
+
+    private void assertNoSchedulingConflict(
+            Practice practice,
+            SchedulingResources resources,
+            LocalDateTime startsAt,
+            int durationMinutes,
+            UUID ignoredAppointmentId,
+            UUID ignoredSlotId) {
+        TimeRange requested = TimeRange.of(startsAt, durationMinutes);
+        LocalDateTime queryFrom = startsAt.minusDays(1);
+        LocalDateTime queryUntil = requested.endAt().plusDays(1);
+        boolean slotConflict = slots.findByPracticeUsernameAndStartAtRangeForUpdate(
+                        practice.getUsername(), queryFrom, queryUntil).stream()
+                .filter(slot -> slot.getStatus() != SlotStatus.CANCELLED)
+                .filter(slot -> ignoredSlotId == null || !ignoredSlotId.equals(slot.getId()))
+                .filter(slot -> schedulingResourcesConflict(
+                        resources, slot.getLocation(), slot.getDoctor(), slot.getRoom()))
+                .anyMatch(slot -> requested.overlaps(
+                        TimeRange.of(slot.getStartAt(), slot.getDurationMinutes())));
+        boolean appointmentConflict = practiceAppointments
+                .findByPracticeUsernameAndStartsAtRange(
+                        practice.getUsername(), queryFrom, queryUntil).stream()
+                .filter(appointment -> appointment.getStatus() == PracticeAppointmentStatus.SCHEDULED)
+                .filter(appointment -> ignoredAppointmentId == null
+                        || !ignoredAppointmentId.equals(appointment.getId()))
+                .filter(appointment -> schedulingResourcesConflict(
+                        resources,
+                        appointment.getLocation(),
+                        appointment.getDoctor(),
+                        appointment.getRoom()))
+                .anyMatch(appointment -> requested.overlaps(
+                        TimeRange.of(appointment.getStartsAt(), appointment.getDurationMinutes())));
+        if (slotConflict || appointmentConflict) {
+            throw new PortalException(
+                    "Der ausgewählte Arzt oder Raum ist in diesem Zeitraum bereits belegt.");
+        }
+    }
+
+    private boolean schedulingResourcesConflict(
+            SchedulingResources requested,
+            PracticeLocation existingLocation,
+            PracticeDoctor existingDoctor,
+            PracticeRoom existingRoom) {
+        if (requested.location() == null || requested.doctor() == null || requested.room() == null
+                || existingLocation == null || existingDoctor == null || existingRoom == null) {
+            return true;
+        }
+        return requested.doctor().getId().equals(existingDoctor.getId())
+                || requested.room().getId().equals(existingRoom.getId());
+    }
+
+    private String slotAddress(AppointmentSlot slot) {
+        return slot.getLocation() == null
+                ? slot.getPractice().getFullAddress()
+                : slot.getLocation().getFullAddress();
+    }
+
+    private String slotPostalCode(AppointmentSlot slot) {
+        return slot.getLocation() == null
+                ? slot.getPractice().getPostalCode()
+                : slot.getLocation().getPostalCode();
+    }
+
+    private String slotLocationName(AppointmentSlot slot) {
+        return slot.getLocation() == null
+                ? slot.getPractice().getName()
+                : slot.getLocation().getName();
+    }
+
+    private UUID resourceId(PracticeLocation resource) {
+        return resource == null ? null : resource.getId();
+    }
+
+    private UUID resourceId(PracticeDoctor resource) {
+        return resource == null ? null : resource.getId();
+    }
+
+    private UUID resourceId(PracticeRoom resource) {
+        return resource == null ? null : resource.getId();
+    }
+
+    private String resourceName(PracticeLocation resource) {
+        return resource == null ? "" : resource.getName();
+    }
+
+    private String resourceName(PracticeDoctor resource) {
+        return resource == null ? "" : resource.getDisplayName();
+    }
+
+    private String resourceName(PracticeRoom resource) {
+        return resource == null ? "" : resource.getName();
     }
 
     private void validateSearchAvailability(SearchRequestCommand command) {
@@ -1001,18 +1340,23 @@ public class PortalWorkflowService {
 
     private CandidateConflict recurringConflict(
             RecurringCandidate candidate,
-            RecurringConflictSources sources) {
+            RecurringConflictSources sources,
+            SchedulingResources resources) {
         TimeRange candidateRange = new TimeRange(candidate.startAt(), candidate.endAt());
         List<ExistingRecurringConflict> conflicts = new ArrayList<>();
 
         sources.slots().stream()
                 .filter(slot -> slot.getStatus() != SlotStatus.CANCELLED)
+                .filter(slot -> schedulingResourcesConflict(
+                        resources, slot.getLocation(), slot.getDoctor(), slot.getRoom()))
                 .filter(slot -> candidateRange.overlaps(
                         TimeRange.of(slot.getStartAt(), slot.getDurationMinutes())))
                 .map(this::recurringSlotConflict)
                 .forEach(conflicts::add);
         sources.practiceAppointments().stream()
                 .filter(appointment -> appointment.getStatus() == PracticeAppointmentStatus.SCHEDULED)
+                .filter(appointment -> schedulingResourcesConflict(
+                        resources, appointment.getLocation(), appointment.getDoctor(), appointment.getRoom()))
                 .filter(appointment -> candidateRange.overlaps(
                         TimeRange.of(appointment.getStartsAt(), appointment.getDurationMinutes())))
                 .map(appointment -> new ExistingRecurringConflict(
@@ -1099,6 +1443,18 @@ public class PortalWorkflowService {
 
     private record StaffDemandKey(
             Specialty specialty, AppointmentType appointmentType, String postalCode) {
+    }
+
+    private record SchedulingResources(
+            PracticeLocation location,
+            PracticeDoctor doctor,
+            PracticeRoom room) {
+
+        private SchedulingResources {
+            Objects.requireNonNull(location, "location");
+            Objects.requireNonNull(doctor, "doctor");
+            Objects.requireNonNull(room, "room");
+        }
     }
 
     private record RecurringCandidate(int sequence, LocalDateTime startAt, LocalDateTime endAt) {

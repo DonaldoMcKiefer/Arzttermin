@@ -7,6 +7,7 @@ import com.kiefer.arzttermin.domain.Specialty;
 import java.time.LocalDateTime;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
 
 public record SlotCommand(
         Specialty specialty,
@@ -15,8 +16,23 @@ public record SlotCommand(
         int durationMinutes,
         Set<BillingType> acceptedBillingTypes,
         boolean acceptsNewPatients,
-        String treatmentCostInformation
+        String treatmentCostInformation,
+        UUID locationId,
+        UUID doctorId,
+        UUID roomId
 ) {
+    public SlotCommand(
+            Specialty specialty,
+            AppointmentType appointmentType,
+            LocalDateTime startsAt,
+            int durationMinutes,
+            Set<BillingType> acceptedBillingTypes,
+            boolean acceptsNewPatients,
+            String treatmentCostInformation) {
+        this(specialty, appointmentType, startsAt, durationMinutes, acceptedBillingTypes,
+                acceptsNewPatients, treatmentCostInformation, null, null, null);
+    }
+
     public SlotCommand {
         Objects.requireNonNull(specialty, "specialty");
         Objects.requireNonNull(appointmentType, "appointmentType");

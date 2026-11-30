@@ -39,7 +39,10 @@ import com.kiefer.arzttermin.service.PortalWorkflowService;
 import com.kiefer.arzttermin.service.PortalException;
 import com.kiefer.arzttermin.service.SessionAuditService;
 import com.kiefer.arzttermin.service.dto.DeactivateRecurringSlotQuotaResult;
+import com.kiefer.arzttermin.service.dto.PracticeDoctorCommand;
 import com.kiefer.arzttermin.service.dto.PracticeAppointmentCommand;
+import com.kiefer.arzttermin.service.dto.PracticeLocationCommand;
+import com.kiefer.arzttermin.service.dto.PracticeRoomCommand;
 import com.kiefer.arzttermin.service.dto.PortalViews;
 import com.kiefer.arzttermin.service.dto.RecurringSlotConflictDecision;
 import com.kiefer.arzttermin.service.dto.RecurringSlotConflictItemView;
@@ -52,6 +55,7 @@ import com.kiefer.arzttermin.service.dto.RecurringSlotQuotaReceipt;
 import com.kiefer.arzttermin.service.dto.ReleaseAppointmentCommand;
 import com.kiefer.arzttermin.service.dto.SearchRequestCommand;
 import com.kiefer.arzttermin.service.dto.SessionAuditView;
+import com.kiefer.arzttermin.service.dto.SlotCommand;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -171,6 +175,9 @@ class PortalWorkflowAcceptanceTest {
                     practice_appointment,
                     recurring_slot_quota_billing,
                     recurring_slot_quota,
+                    practice_room,
+                    practice_doctor,
+                    practice_location,
                     search_request_weekday,
                     search_request_window,
                     search_request,
@@ -538,6 +545,206 @@ class PortalWorkflowAcceptanceTest {
                 .isInstanceOf(AccessDeniedException.class);
         assertThatThrownBy(() -> asPatient(ANNA, workflow::practiceAppointments))
                 .isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    void practiceGetsDefaultSchedulingResourcesAndLegacyCommandsUseThem() {
+        savePractice();
+
+        PortalViews.PracticeResourcesView resources = asPractice(workflow::ownPracticeResources);
+
+        assertThat(resources.locations())
+                .singleElement()
+                .satisfies(location -> {
+                    assertThat(location.name()).isEqualTo("Hauptstandort");
+                    assertThat(location.primaryLocation()).isTrue();
+                    assertThat(location.active()).isTrue();
+                    assertThat(location.street()).isEqualTo("Demoallee 17");
+                });
+        assertThat(resources.doctors())
+                .singleElement()
+                .satisfies(doctor -> {
+                    assertThat(doctor.displayName()).isEqualTo("Praxis-Team");
+                    assertThat(doctor.active()).isTrue();
+                });
+        assertThat(resources.rooms())
+                .singleElement()
+                .satisfies(room -> {
+                    assertThat(room.name()).isEqualTo("Behandlungsraum 1");
+                    assertThat(room.locationId()).isEqualTo(resources.locations().getFirst().id());
+                    assertThat(room.locationName()).isEqualTo("Hauptstandort");
+                    assertThat(room.active()).isTrue();
+                });
+
+        UUID appointmentId = asPractice(() -> workflow.createPracticeAppointment(
+                practiceAppointmentCommand("PAT-DEFAULT", AppointmentType.CONSULTATION,
+                        tomorrowAtTenThirty(), 30)));
+
+        assertThat(asPractice(workflow::practiceAppointments))
+                .singleElement()
+                .satisfies(appointment -> {
+                    assertThat(appointment.id()).isEqualTo(appointmentId);
+                    assertThat(appointment.locationId()).isEqualTo(resources.locations().getFirst().id());
+                    assertThat(appointment.locationName()).isEqualTo("Hauptstandort");
+                    assertThat(appointment.doctorId()).isEqualTo(resources.doctors().getFirst().id());
+                    assertThat(appointment.doctorName()).isEqualTo("Praxis-Team");
+                    assertThat(appointment.roomId()).isEqualTo(resources.rooms().getFirst().id());
+                    assertThat(appointment.roomName()).isEqualTo("Behandlungsraum 1");
+                });
+    }
+
+    @Test
+    void resourcesAreTenantScopedAndRoomMustBelongToSelectedLocation() {
+        savePractice();
+        savePractice("praxis.fremd", "Fremde Praxis", "10999");
+        PortalViews.PracticeResourcesView own = asPractice(workflow::ownPracticeResources);
+        PortalViews.PracticeResourcesView foreign = runAs(
+                "praxis.fremd", "PRACTICE", workflow::ownPracticeResources);
+
+        assertThatThrownBy(() -> asPractice(() -> workflow.createPracticeAppointment(
+                resourceAppointmentCommand(
+                        "PAT-FREMDRESSOURCE", tomorrowAtTenThirty(),
+                        foreign.locations().getFirst().id(),
+                        foreign.doctors().getFirst().id(),
+                        foreign.rooms().getFirst().id()))))
+                .isInstanceOf(PortalException.class);
+        assertThatThrownBy(() -> asPractice(() -> workflow.createPracticeRoom(
+                new PracticeRoomCommand(foreign.locations().getFirst().id(), "Fremder Raum"))))
+                .isInstanceOf(PortalException.class);
+
+        UUID branchLocationId = asPractice(() -> workflow.createPracticeLocation(
+                new PracticeLocationCommand(
+                        "Zweigstelle", "Nebenweg 5", "10115", "Berlin")));
+        UUID branchRoomId = asPractice(() -> workflow.createPracticeRoom(
+                new PracticeRoomCommand(branchLocationId, "Raum Z1")));
+
+        assertThatThrownBy(() -> asPractice(() -> workflow.createPracticeAppointment(
+                resourceAppointmentCommand(
+                        "PAT-FALSCHER-STANDORT", tomorrowAtTenThirty(),
+                        own.locations().getFirst().id(),
+                        own.doctors().getFirst().id(),
+                        branchRoomId))))
+                .isInstanceOf(PortalException.class)
+                .hasMessageContaining("gehört nicht zum ausgewählten Standort");
+        assertThat(asPractice(workflow::practiceAppointments)).isEmpty();
+    }
+
+    @Test
+    void parallelAppointmentsNeedBothAnotherDoctorAndAnotherRoom() {
+        savePractice();
+        PortalViews.PracticeResourcesView defaults = asPractice(workflow::ownPracticeResources);
+        UUID locationId = defaults.locations().getFirst().id();
+        UUID firstDoctorId = defaults.doctors().getFirst().id();
+        UUID firstRoomId = defaults.rooms().getFirst().id();
+        UUID secondDoctorId = asPractice(() -> workflow.createPracticeDoctor(
+                new PracticeDoctorCommand("Dr. Nora Parallel")));
+        UUID secondRoomId = asPractice(() -> workflow.createPracticeRoom(
+                new PracticeRoomCommand(locationId, "Behandlungsraum 2")));
+        LocalDateTime startsAt = tomorrowAtTenThirty();
+
+        asPractice(() -> workflow.createPracticeAppointment(resourceAppointmentCommand(
+                "PAT-A", startsAt, locationId, firstDoctorId, firstRoomId)));
+        asPractice(() -> workflow.createPracticeAppointment(resourceAppointmentCommand(
+                "PAT-B", startsAt, locationId, secondDoctorId, secondRoomId)));
+
+        assertThatThrownBy(() -> asPractice(() -> workflow.createPracticeAppointment(
+                resourceAppointmentCommand(
+                        "PAT-GLEICHER-ARZT", startsAt, locationId, firstDoctorId, secondRoomId))))
+                .isInstanceOf(PortalException.class)
+                .hasMessageContaining("Arzt oder Raum");
+        assertThatThrownBy(() -> asPractice(() -> workflow.createPracticeAppointment(
+                resourceAppointmentCommand(
+                        "PAT-GLEICHER-RAUM", startsAt, locationId, secondDoctorId, firstRoomId))))
+                .isInstanceOf(PortalException.class)
+                .hasMessageContaining("Arzt oder Raum");
+
+        assertThat(asPractice(workflow::practiceAppointments))
+                .hasSize(2)
+                .extracting(PortalViews.PracticeAppointmentView::patientReference)
+                .containsExactlyInAnyOrder("PAT-A", "PAT-B");
+    }
+
+    @Test
+    void recurringQuotasCopyResourcesAndCanRunInParallelOnSeparateResources() {
+        savePractice();
+        PortalViews.PracticeResourcesView defaults = asPractice(workflow::ownPracticeResources);
+        UUID locationId = defaults.locations().getFirst().id();
+        UUID secondDoctorId = asPractice(() -> workflow.createPracticeDoctor(
+                new PracticeDoctorCommand("Dr. Regina Regel")));
+        UUID secondRoomId = asPractice(() -> workflow.createPracticeRoom(
+                new PracticeRoomCommand(locationId, "Regelraum 2")));
+        LocalDate occurrence = nextWeekdayAtLeast(DayOfWeek.FRIDAY, 3);
+
+        RecurringSlotQuotaReceipt first = asPractice(() -> workflow.createRecurringSlotQuota(
+                recurringQuotaCommand(
+                        UUID.randomUUID(), occurrence, LocalTime.of(8, 30),
+                        locationId, defaults.doctors().getFirst().id(),
+                        defaults.rooms().getFirst().id())));
+        RecurringSlotQuotaReceipt second = asPractice(() -> workflow.createRecurringSlotQuota(
+                recurringQuotaCommand(
+                        UUID.randomUUID(), occurrence, LocalTime.of(8, 30),
+                        locationId, secondDoctorId, secondRoomId)));
+
+        assertThat(first.generatedSlots()).isOne();
+        assertThat(first.skippedConflicts()).isZero();
+        assertThat(second.generatedSlots()).isOne();
+        assertThat(second.skippedConflicts()).isZero();
+        assertThat(asPractice(workflow::recurringSlotQuotas))
+                .hasSize(2)
+                .allSatisfy(quota -> {
+                    assertThat(quota.locationId()).isEqualTo(locationId);
+                    assertThat(quota.locationName()).isEqualTo("Hauptstandort");
+                    assertThat(quota.doctorId()).isNotNull();
+                    assertThat(quota.doctorName()).isNotBlank();
+                    assertThat(quota.roomId()).isNotNull();
+                    assertThat(quota.roomName()).isNotBlank();
+                });
+        assertThat(asPractice(workflow::practiceSlots).stream()
+                .filter(slot -> slot.startsAt().equals(occurrence.atTime(8, 30)))
+                .toList())
+                .hasSize(2)
+                .extracting(PortalViews.PracticeSlotView::doctorName)
+                .containsExactlyInAnyOrder("Praxis-Team", "Dr. Regina Regel");
+    }
+
+    @Test
+    void patientAvailabilityUsesTheSelectedLocationAddressAndResourceNames() {
+        savePractice();
+        PatientProfile anna = savePatient(ANNA, "Anna Alt", "10115");
+        UUID locationId = asPractice(() -> workflow.createPracticeLocation(
+                new PracticeLocationCommand(
+                        "Mitte-Ambulanz", "Invalidenstraße 42", "10115", "Berlin")));
+        UUID doctorId = asPractice(() -> workflow.createPracticeDoctor(
+                new PracticeDoctorCommand("Dr. Ada Standort")));
+        UUID roomId = asPractice(() -> workflow.createPracticeRoom(
+                new PracticeRoomCommand(locationId, "Sprechzimmer Mint")));
+        LocalDateTime startsAt = tomorrowAtTenThirty();
+        SearchRequest request = saveRequest(
+                anna, startsAt, BillingType.STATUTORY, ServiceTier.AUTOMATIC_5,
+                null, Instant.now(clock));
+        asPractice(() -> workflow.createSlot(new SlotCommand(
+                Specialty.DERMATOLOGY,
+                AppointmentType.SKIN_CANCER_SCREENING,
+                startsAt,
+                20,
+                Set.of(BillingType.STATUTORY),
+                true,
+                "Kassenleistung",
+                locationId,
+                doctorId,
+                roomId)));
+
+        assertThat(asPatient(ANNA, workflow::patientAvailabilities))
+                .singleElement()
+                .satisfies(availability -> {
+                    assertThat(availability.requestId()).isEqualTo(request.getId());
+                    assertThat(availability.practiceAddress())
+                            .isEqualTo("Invalidenstraße 42, 10115 Berlin");
+                    assertThat(availability.locationId()).isEqualTo(locationId);
+                    assertThat(availability.locationName()).isEqualTo("Mitte-Ambulanz");
+                    assertThat(availability.doctorName()).isEqualTo("Dr. Ada Standort");
+                    assertThat(availability.roomName()).isEqualTo("Sprechzimmer Mint");
+                });
     }
 
     @Test
@@ -1725,6 +1932,23 @@ class PortalWorkflowAcceptanceTest {
                 durationMinutes);
     }
 
+    private PracticeAppointmentCommand resourceAppointmentCommand(
+            String patientReference,
+            LocalDateTime startsAt,
+            UUID locationId,
+            UUID doctorId,
+            UUID roomId) {
+        return new PracticeAppointmentCommand(
+                patientReference,
+                Specialty.DERMATOLOGY,
+                AppointmentType.CONSULTATION,
+                startsAt,
+                30,
+                locationId,
+                doctorId,
+                roomId);
+    }
+
     private RecurringSlotQuotaCommand recurringQuotaCommand(
             UUID idempotencyKey,
             LocalTime firstStartTime,
@@ -1745,6 +1969,31 @@ class PortalWorkflowAcceptanceTest {
                 Set.of(BillingType.STATUTORY, BillingType.PRIVATE),
                 true,
                 "");
+    }
+
+    private RecurringSlotQuotaCommand recurringQuotaCommand(
+            UUID idempotencyKey,
+            LocalDate occurrence,
+            LocalTime firstStartTime,
+            UUID locationId,
+            UUID doctorId,
+            UUID roomId) {
+        return new RecurringSlotQuotaCommand(
+                idempotencyKey,
+                Specialty.DERMATOLOGY,
+                AppointmentType.SKIN_CANCER_SCREENING,
+                occurrence.getDayOfWeek(),
+                firstStartTime,
+                20,
+                1,
+                occurrence,
+                occurrence,
+                Set.of(BillingType.STATUTORY),
+                true,
+                "Kassenleistung",
+                locationId,
+                doctorId,
+                roomId);
     }
 
     private RecurringSlotConflictView conflictAt(

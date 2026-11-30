@@ -23,8 +23,30 @@ public record RecurringSlotQuotaCommand(
         LocalDate validUntil,
         Set<BillingType> acceptedBillingTypes,
         boolean acceptsNewPatients,
-        String treatmentCostInformation
+        String treatmentCostInformation,
+        UUID locationId,
+        UUID doctorId,
+        UUID roomId
 ) {
+    public RecurringSlotQuotaCommand(
+            UUID idempotencyKey,
+            Specialty specialty,
+            AppointmentType appointmentType,
+            DayOfWeek weekday,
+            LocalTime firstStartTime,
+            int durationMinutes,
+            int slotsPerOccurrence,
+            LocalDate validFrom,
+            LocalDate validUntil,
+            Set<BillingType> acceptedBillingTypes,
+            boolean acceptsNewPatients,
+            String treatmentCostInformation) {
+        this(idempotencyKey, specialty, appointmentType, weekday, firstStartTime,
+                durationMinutes, slotsPerOccurrence, validFrom, validUntil,
+                acceptedBillingTypes, acceptsNewPatients, treatmentCostInformation,
+                null, null, null);
+    }
+
     public RecurringSlotQuotaCommand {
         Objects.requireNonNull(idempotencyKey, "idempotencyKey");
         Objects.requireNonNull(specialty, "specialty");

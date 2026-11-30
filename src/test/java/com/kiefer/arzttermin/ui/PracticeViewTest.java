@@ -57,6 +57,19 @@ class PracticeViewTest {
     }
 
     @Test
+    void resourceCardShowsLocationsDoctorsAndRooms() {
+        PracticeView view = createView(List.of());
+        Div resourceCard = component(view, Div.class, "practice-resources-card");
+
+        assertThat(resourceCard.getElement().getTextRecursively())
+                .contains("Praxisstruktur")
+                .contains("Praxis am Park")
+                .contains("Dr. Miriam Berger")
+                .contains("Behandlungsraum 1")
+                .contains("Hauptstandort");
+    }
+
+    @Test
     void quotaCardShowsExistingRulesAndKeepsTheLargeSlotListVirtualized() {
         PracticeView view = createView(List.of(quota()));
         Div quotaCard = component(view, Div.class, "recurring-quotas-card");
@@ -136,6 +149,14 @@ class PracticeViewTest {
         when(workflow.ownPracticeProfile()).thenReturn(new PortalViews.PracticeProfileView(
                 UUID.randomUUID(), "Praxis am Park", Set.of(SupportedLanguage.GERMAN)));
         when(workflow.ownPracticeDemand()).thenReturn(new PortalViews.PracticeDemandView(0, 0));
+        UUID locationId = UUID.randomUUID();
+        when(workflow.ownPracticeResources()).thenReturn(new PortalViews.PracticeResourcesView(
+                List.of(new PortalViews.PracticeLocationView(
+                        locationId, "Praxis am Park", "Parkstraße 12", "10115", "Berlin", true, true)),
+                List.of(new PortalViews.PracticeDoctorView(
+                        UUID.randomUUID(), "Dr. Miriam Berger", true)),
+                List.of(new PortalViews.PracticeRoomView(
+                        UUID.randomUUID(), "Behandlungsraum 1", locationId, "Praxis am Park", true))));
         when(workflow.recurringSlotQuotas()).thenReturn(quotas);
         when(workflow.practiceAppointments()).thenReturn(List.of());
         when(workflow.practiceSlots()).thenReturn(List.of());

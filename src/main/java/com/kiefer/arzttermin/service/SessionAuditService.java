@@ -1,6 +1,12 @@
 package com.kiefer.arzttermin.service;
 
+import com.kiefer.arzttermin.domain.UserSessionAudit;
 import com.kiefer.arzttermin.repository.UserSessionAuditRepository;
+import com.kiefer.arzttermin.service.dto.SessionAuditView;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -10,10 +16,27 @@ import java.util.UUID;
 
 @Service
 public class SessionAuditService {
+    private static final int MAX_PAGE_SIZE = 100;
+
     private final UserSessionAuditRepository audits;
 
     public SessionAuditService(UserSessionAuditRepository audits) {
         this.audits = audits;
+    }
+
+    @Transactional(readOnly = true)
+    @PreAuthorize("hasRole('STAFF')")
+    public Page<SessionAuditView> findSessions(Pageable pageable) {
+        Objects.requireNonNull(pageable, "pageable");
+        if (pageable.isUnpaged()) {
+            throw new IllegalArgumentException("pageable must be paged");
+        }
+        if (pageable.getPageSize() < 1 || pageable.getPageSize() > MAX_PAGE_SIZE) {
+            throw new IllegalArgumentException("page size must be between 1 and " + MAX_PAGE_SIZE);
+        }
+        Pageable normalizedPage = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize());
+        return audits.findAllByOrderByStartedAtDescIdDesc(normalizedPage)
+                .map(SessionAuditService::toView);
     }
 
     @Transactional
@@ -63,5 +86,15 @@ public class SessionAuditService {
             throw new IllegalArgumentException("username must not exceed 100 characters");
         }
         return normalized;
+    }
+
+    private static SessionAuditView toView(UserSessionAudit audit) {
+        return new SessionAuditView(
+                audit.getId(),
+                audit.getUsername(),
+                audit.getStartedAt(),
+                audit.getAuthenticatedAt(),
+                audit.getLastSeenAt(),
+                audit.getEndedAt());
     }
 }

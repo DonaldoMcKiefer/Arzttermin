@@ -2,6 +2,20 @@
     gap: 1.25rem;
 }
 
+.staff-tab-content {
+    display: flex;
+    flex-direction: column;
+    gap: 1.25rem;
+}
+
+.staff-tab-content[hidden] {
+    display: none !important;
+}
+
+.staff-workspace-tabs {
+    border-bottom: 1px solid #dbe8e6;
+}
+
 .workspace-header {
     display: flex;
     align-items: flex-start;
@@ -292,6 +306,38 @@
     overflow: hidden;
 }
 
+.session-audit-grid {
+    min-height: 25rem;
+}
+
+.session-pagination {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    gap: 1rem;
+    margin-top: 1rem;
+}
+
+.session-pagination[hidden],
+.session-audit-card > .empty-state[hidden] {
+    display: none !important;
+}
+
+.session-page-previous {
+    justify-self: start;
+}
+
+.session-page-label {
+    color: #536d6a;
+    font-size: 0.9rem;
+    font-weight: 650;
+    text-align: center;
+}
+
+.session-page-next {
+    justify-self: end;
+}
+
 .cost-breakdown {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -393,5 +439,24 @@
     .practice-demand-card > vaadin-button {
         width: 100%;
         margin-inline-start: 0;
+    }
+
+    .session-audit-grid {
+        min-height: 21rem;
+    }
+
+    .session-pagination {
+        grid-template-columns: 1fr 1fr;
+    }
+
+    .session-page-label {
+        grid-column: 1 / -1;
+        grid-row: 1;
+    }
+
+    .session-page-previous,
+    .session-page-next {
+        grid-row: 2;
+        width: 100%;
     }
 }

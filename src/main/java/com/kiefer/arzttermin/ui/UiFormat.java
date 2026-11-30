@@ -1,5 +1,6 @@
 package com.kiefer.arzttermin.ui;
 
+import com.kiefer.arzttermin.config.AppConfig;
 import com.kiefer.arzttermin.domain.AppointmentType;
 import com.kiefer.arzttermin.domain.AvailabilityMode;
 import com.kiefer.arzttermin.domain.AvailabilityWindow;
@@ -19,6 +20,7 @@ import com.kiefer.arzttermin.ui.i18n.I18n;
 
 import java.text.NumberFormat;
 import java.time.DayOfWeek;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -43,6 +45,14 @@ final class UiFormat {
         if (value == null) return "–";
         return DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
                 .withLocale(locale()).format(value);
+    }
+
+    static String dateTime(Instant value) {
+        if (value == null) return "–";
+        return DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
+                .withLocale(locale())
+                .withZone(AppConfig.BUSINESS_TIME_ZONE)
+                .format(value);
     }
 
     static String date(LocalDate value) {

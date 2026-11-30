@@ -41,6 +41,7 @@ import com.kiefer.arzttermin.service.dto.PracticeAppointmentCommand;
 import com.kiefer.arzttermin.service.dto.PortalViews;
 import com.kiefer.arzttermin.service.dto.ReleaseAppointmentCommand;
 import com.kiefer.arzttermin.service.dto.SearchRequestCommand;
+import com.kiefer.arzttermin.service.dto.SessionAuditView;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -49,6 +50,8 @@ import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -68,6 +71,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -77,6 +81,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -200,6 +205,39 @@ class PortalWorkflowAcceptanceTest {
                 """, String.class);
         assertThat(auditColumns)
                 .doesNotContain("session_id", "session_id_hash", "ip_address", "user_agent");
+    }
+
+    @Test
+    void staffCanPageSessionAuditsNewestFirstButPatientsCannotReadThem() {
+        Instant firstStart = Instant.parse("2026-11-01T10:00:00Z");
+        IntStream.range(0, 25).forEach(index -> sessionAuditService.openIfAbsent(
+                UUID.randomUUID(), firstStart.plusSeconds(index)));
+
+        Page<SessionAuditView> firstPage = asStaff(() ->
+                sessionAuditService.findSessions(PageRequest.of(0, 20)));
+        Page<SessionAuditView> secondPage = asStaff(() ->
+                sessionAuditService.findSessions(PageRequest.of(1, 20)));
+
+        assertThat(firstPage.getTotalElements()).isEqualTo(25);
+        assertThat(firstPage.getTotalPages()).isEqualTo(2);
+        assertThat(firstPage.getContent()).hasSize(20);
+        assertThat(secondPage.getContent()).hasSize(5);
+        assertThat(firstPage.getContent())
+                .extracting(SessionAuditView::startedAt)
+                .isSortedAccordingTo(Comparator.reverseOrder())
+                .startsWith(firstStart.plusSeconds(24))
+                .endsWith(firstStart.plusSeconds(5));
+        assertThat(secondPage.getContent())
+                .extracting(SessionAuditView::startedAt)
+                .containsExactly(
+                        firstStart.plusSeconds(4),
+                        firstStart.plusSeconds(3),
+                        firstStart.plusSeconds(2),
+                        firstStart.plusSeconds(1),
+                        firstStart);
+        assertThatThrownBy(() -> asPatient(ANNA, () ->
+                sessionAuditService.findSessions(PageRequest.of(0, 20))))
+                .isInstanceOf(AccessDeniedException.class);
     }
 
     @Test
@@ -1446,6 +1484,10 @@ class PortalWorkflowAcceptanceTest {
 
     private <T> T asPatient(String username, Supplier<T> action) {
         return runAs(username, "PATIENT", action);
+    }
+
+    private <T> T asStaff(Supplier<T> action) {
+        return runAs("portal.mia", "STAFF", action);
     }
 
     private static <T> T runAs(String username, String role, Supplier<T> action) {

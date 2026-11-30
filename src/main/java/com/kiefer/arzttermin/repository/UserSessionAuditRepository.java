@@ -1,6 +1,8 @@
 package com.kiefer.arzttermin.repository;
 
 import com.kiefer.arzttermin.domain.UserSessionAudit;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -10,6 +12,8 @@ import java.time.Instant;
 import java.util.UUID;
 
 public interface UserSessionAuditRepository extends JpaRepository<UserSessionAudit, UUID> {
+
+    Page<UserSessionAudit> findAllByOrderByStartedAtDescIdDesc(Pageable pageable);
 
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query(value = """

@@ -5,6 +5,8 @@ import com.vaadin.flow.component.UI;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
+import java.time.Instant;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 class UiFormatTest {
@@ -27,5 +29,16 @@ class UiFormatTest {
                     .matches(".*(?:€|EUR).*")
                     .doesNotContain("¤");
         }
+    }
+
+    @Test
+    void formatsAuditInstantsInTheBusinessTimeZone() {
+        UI ui = new UI();
+        UI.setCurrent(ui);
+        ui.setLocale(SupportedLanguage.GERMAN.toLocale());
+
+        assertThat(UiFormat.dateTime(Instant.parse("2026-11-30T10:15:00Z")))
+                .contains("30.11.2026", "11:15");
+        assertThat(UiFormat.dateTime((Instant) null)).isEqualTo("–");
     }
 }

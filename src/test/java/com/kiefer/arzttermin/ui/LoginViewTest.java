@@ -5,6 +5,7 @@ import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.UI;
 import com.vaadin.flow.component.html.Paragraph;
 import com.vaadin.flow.component.html.Span;
+import com.vaadin.flow.component.html.Anchor;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -37,6 +38,18 @@ class LoginViewTest {
                 .extracting(Span::getText)
                 .containsExactly(DemoCredentials.DISPLAY_PASSWORD)
                 .doesNotContain(DemoCredentials.PASSWORD);
+    }
+
+    @Test
+    void loginPageOffersPatientRegistration() {
+        UI.setCurrent(new UI());
+        LoginView view = new LoginView();
+
+        assertThat(descendants(view)
+                .filter(Anchor.class::isInstance)
+                .map(Anchor.class::cast)
+                .map(Anchor::getHref))
+                .contains("registrieren");
     }
 
     private Stream<Component> descendants(Component component) {

@@ -245,6 +245,8 @@ public class PatientView extends Composite<Div> implements HasDynamicTitle {
     }
 
     private void configureFields() {
+        PortalViews.PatientProfileView profile = workflow.patientProfile();
+
         specialty.setItems(Specialty.values());
         specialty.setItemLabelGenerator(UiFormat::specialty);
         specialty.setRequiredIndicatorVisible(true);
@@ -262,13 +264,13 @@ public class PatientView extends Composite<Div> implements HasDynamicTitle {
         treatmentLanguage.setClearButtonVisible(true);
 
         city.setPlaceholder(t("patient.form.city.placeholder"));
-        city.setValue(t("patient.form.city.default"));
-        city.setMaxLength(80);
+        city.setValue(profile.city());
+        city.setMaxLength(120);
         city.setClearButtonVisible(true);
         city.setHelperText(t("patient.form.city.helper"));
 
         postalCode.setPlaceholder(t("patient.form.postal_code.placeholder"));
-        postalCode.setValue("10115");
+        postalCode.setValue(profile.postalCode());
         postalCode.setAllowedCharPattern("[0-9]");
         postalCode.setPattern("[0-9]{5}");
         postalCode.setMinLength(5);

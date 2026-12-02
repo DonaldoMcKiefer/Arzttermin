@@ -15,6 +15,7 @@ tsconfig.json
 types.d.ts
 src/main/frontend/generated/
 src/main/bundles/
+load-tests/results/
 
 ### STS ###
 .apt_generated

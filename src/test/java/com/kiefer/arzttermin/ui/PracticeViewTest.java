@@ -31,6 +31,7 @@ import com.vaadin.flow.component.grid.Grid;
 import com.vaadin.flow.component.html.Div;
 import com.vaadin.flow.component.radiobutton.RadioButtonGroup;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.time.DayOfWeek;
@@ -53,6 +54,13 @@ class PracticeViewTest {
 
     private final PortalWorkflowService workflow = mock(PortalWorkflowService.class);
     private final PvsIntegrationService pvsIntegrations = mock(PvsIntegrationService.class);
+
+    @BeforeEach
+    void setCurrentUi() {
+        UI ui = new UI();
+        ui.setLocale(SupportedLanguage.GERMAN.toLocale());
+        UI.setCurrent(ui);
+    }
 
     @AfterEach
     void clearCurrentUi() {

@@ -8,4 +8,6 @@ import java.util.UUID;
 
 public interface PatientProfileRepository extends JpaRepository<PatientProfile, UUID> {
     Optional<PatientProfile> findByUsername(String username);
+
+    boolean existsByUsernameIgnoreCase(String username);
 }

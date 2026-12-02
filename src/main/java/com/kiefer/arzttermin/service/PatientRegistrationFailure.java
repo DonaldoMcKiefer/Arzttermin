@@ -1,0 +1,13 @@
+package com.kiefer.arzttermin.service;
+
+public enum PatientRegistrationFailure {
+    DISPLAY_NAME_INVALID,
+    EMAIL_INVALID,
+    EMAIL_ALREADY_REGISTERED,
+    POSTAL_CODE_INVALID,
+    CITY_INVALID,
+    PASSWORD_TOO_SHORT,
+    PASSWORD_TOO_LONG,
+    PASSWORD_MISMATCH,
+    PRIVACY_CONSENT_REQUIRED
+}

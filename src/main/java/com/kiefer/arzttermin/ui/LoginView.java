@@ -11,6 +11,7 @@ import com.vaadin.flow.component.html.H1;
 import com.vaadin.flow.component.html.H2;
 import com.vaadin.flow.component.html.H3;
 import com.vaadin.flow.component.html.Paragraph;
+import com.vaadin.flow.component.html.Span;
 import com.vaadin.flow.component.icon.Icon;
 import com.vaadin.flow.component.icon.VaadinIcon;
 import com.vaadin.flow.component.login.LoginForm;
@@ -29,7 +30,11 @@ import java.util.List;
 @AnonymousAllowed
 public class LoginView extends Composite<Div> implements BeforeEnterObserver, HasDynamicTitle {
 
+    static final String REGISTERED_USERNAME_SESSION_ATTRIBUTE =
+            "arzttermin.registered-patient-username";
+
     private final LoginForm loginForm = new LoginForm();
+    private final Div registrationSuccess = new Div();
 
     public LoginView() {
         Div page = getContent();
@@ -56,7 +61,9 @@ public class LoginView extends Composite<Div> implements BeforeEnterObserver, Ha
         subtitle.addClassName("muted");
 
         configureLoginForm();
-        signInCard.add(title, subtitle, loginForm, createAccountList());
+        configureRegistrationSuccess();
+        signInCard.add(title, subtitle, registrationSuccess, loginForm,
+                createSignupPrompt(), createAccountList());
 
         page.add(topbar, introduction, signInCard);
     }
@@ -90,6 +97,25 @@ public class LoginView extends Composite<Div> implements BeforeEnterObserver, Ha
         Paragraph copy = new Paragraph(I18n.t("demo.notice"));
         notice.add(label, copy);
         return notice;
+    }
+
+    private void configureRegistrationSuccess() {
+        registrationSuccess.addClassName("login-registration-success");
+        registrationSuccess.getElement().setAttribute("role", "status");
+        registrationSuccess.getElement().setAttribute("aria-live", "polite");
+        registrationSuccess.add(
+                VaadinIcon.CHECK_CIRCLE.create(),
+                new Div(new H3(I18n.t("login.registered.title")),
+                        new Paragraph(I18n.t("login.registered.copy"))));
+        registrationSuccess.setVisible(false);
+    }
+
+    private Div createSignupPrompt() {
+        Div prompt = new Div();
+        prompt.addClassName("login-signup-prompt");
+        prompt.add(new Span(I18n.t("login.signup.prompt")),
+                new Anchor("registrieren", I18n.t("login.signup.cta")));
+        return prompt;
     }
 
     private Div createRoleOverview() {
@@ -200,6 +226,17 @@ public class LoginView extends Composite<Div> implements BeforeEnterObserver, Ha
         if (authentication != null && authentication.isAuthenticated()
                 && !"anonymousUser".equals(authentication.getName())) {
             event.forwardTo("overview");
+            return;
+        }
+        if (event.getLocation().getQueryParameters().getParameters().containsKey("registered")) {
+            registrationSuccess.setVisible(true);
+            Object username = event.getUI().getSession()
+                    .getAttribute(REGISTERED_USERNAME_SESSION_ATTRIBUTE);
+            if (username instanceof String registeredUsername && !registeredUsername.isBlank()) {
+                fillUsername(registeredUsername);
+                event.getUI().getSession().getSession()
+                        .removeAttribute(REGISTERED_USERNAME_SESSION_ATTRIBUTE);
+            }
         }
     }
 

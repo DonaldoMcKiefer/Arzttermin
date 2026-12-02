@@ -15,6 +15,7 @@ import com.kiefer.arzttermin.domain.DateRangeAvailability;
 import com.kiefer.arzttermin.domain.FeeStatus;
 import com.kiefer.arzttermin.domain.OfferStatus;
 import com.kiefer.arzttermin.domain.PatientProfile;
+import com.kiefer.arzttermin.domain.PortalUserAccount;
 import com.kiefer.arzttermin.domain.PortalFee;
 import com.kiefer.arzttermin.domain.Practice;
 import com.kiefer.arzttermin.domain.PracticeAppointmentStatus;
@@ -34,6 +35,7 @@ import com.kiefer.arzttermin.repository.AppointmentOfferRepository;
 import com.kiefer.arzttermin.repository.AppointmentSlotRepository;
 import com.kiefer.arzttermin.repository.BookingRepository;
 import com.kiefer.arzttermin.repository.PatientProfileRepository;
+import com.kiefer.arzttermin.repository.PortalUserAccountRepository;
 import com.kiefer.arzttermin.repository.PortalFeeRepository;
 import com.kiefer.arzttermin.repository.PracticeRepository;
 import com.kiefer.arzttermin.repository.PracticePvsIntegrationRepository;
@@ -41,6 +43,9 @@ import com.kiefer.arzttermin.repository.PvsSyncRunRepository;
 import com.kiefer.arzttermin.repository.SearchRequestRepository;
 import com.kiefer.arzttermin.repository.UserSessionAuditRepository;
 import com.kiefer.arzttermin.service.OfferExpiryService;
+import com.kiefer.arzttermin.service.PatientRegistrationException;
+import com.kiefer.arzttermin.service.PatientRegistrationFailure;
+import com.kiefer.arzttermin.service.PatientRegistrationService;
 import com.kiefer.arzttermin.service.PortalWorkflowService;
 import com.kiefer.arzttermin.service.PortalException;
 import com.kiefer.arzttermin.service.SessionAuditService;
@@ -51,6 +56,7 @@ import com.kiefer.arzttermin.service.pvs.dto.PvsIntegrationView;
 import com.kiefer.arzttermin.service.pvs.dto.PvsSyncReceipt;
 import com.kiefer.arzttermin.service.dto.DeactivateRecurringSlotQuotaResult;
 import com.kiefer.arzttermin.service.dto.PracticeDoctorCommand;
+import com.kiefer.arzttermin.service.dto.PatientRegistrationCommand;
 import com.kiefer.arzttermin.service.dto.PracticeAppointmentCommand;
 import com.kiefer.arzttermin.service.dto.PracticeLocationCommand;
 import com.kiefer.arzttermin.service.dto.PracticeRoomCommand;
@@ -82,6 +88,9 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.annotation.Transactional;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
@@ -137,6 +146,18 @@ class PortalWorkflowAcceptanceTest {
     private PatientProfileRepository patientProfiles;
 
     @Autowired
+    private PortalUserAccountRepository userAccounts;
+
+    @Autowired
+    private PatientRegistrationService patientRegistrationService;
+
+    @Autowired
+    private UserDetailsService userDetailsService;
+
+    @Autowired
+    private PasswordEncoder passwordEncoder;
+
+    @Autowired
     private PracticeRepository practices;
 
     @Autowired
@@ -189,6 +210,7 @@ class PortalWorkflowAcceptanceTest {
         pvsIntegrationProperties.setTomedoProEnabled(false);
         jdbc.execute("""
                 TRUNCATE TABLE
+                    portal_user_account,
                     pvs_sync_run,
                     practice_pvs_integration,
                     user_session_audit,
@@ -221,6 +243,53 @@ class PortalWorkflowAcceptanceTest {
         pvsIntegrationProperties.setLiveEnabled(false);
         pvsIntegrationProperties.setMedatixxHealthhubEnabled(false);
         pvsIntegrationProperties.setTomedoProEnabled(false);
+    }
+
+    @Test
+    void patientSelfSignupPersistsAHashedPatientOnlyLoginAndRejectsDuplicates() {
+        String rawPassword = "mein-sicheres-passwort-2026";
+
+        PatientRegistrationService.RegistrationReceipt receipt = patientRegistrationService.register(
+                new PatientRegistrationCommand(
+                        "  Petra Beispiel  ",
+                        "  Petra.Beispiel@Example.org  ",
+                        "10115",
+                        "Berlin",
+                        rawPassword,
+                        rawPassword,
+                        true));
+
+        assertThat(receipt.username()).isEqualTo("petra.beispiel@example.org");
+        PatientProfile profile = patientProfiles.findByUsername(receipt.username()).orElseThrow();
+        assertThat(profile.getDisplayName()).isEqualTo("Petra Beispiel");
+        assertThat(profile.getPostalCode()).isEqualTo("10115");
+
+        PortalUserAccount account = userAccounts.findByUsername(receipt.username()).orElseThrow();
+        assertThat(account.getRole()).isEqualTo("PATIENT");
+        assertThat(account.isEnabled()).isTrue();
+        assertThat(account.getPasswordHash()).isNotEqualTo(rawPassword);
+        assertThat(passwordEncoder.matches(rawPassword, account.getPasswordHash())).isTrue();
+        assertThat(account.getPrivacyVersion()).isNotBlank();
+
+        UserDetails login = userDetailsService.loadUserByUsername("Petra.Beispiel@Example.org");
+        assertThat(login.getAuthorities())
+                .extracting(authority -> authority.getAuthority())
+                .containsExactly("ROLE_PATIENT");
+
+        assertThatThrownBy(() -> patientRegistrationService.register(
+                new PatientRegistrationCommand(
+                        "Andere Person",
+                        "PETRA.BEISPIEL@EXAMPLE.ORG",
+                        "10115",
+                        "Berlin",
+                        rawPassword,
+                        rawPassword,
+                        true)))
+                .isInstanceOfSatisfying(PatientRegistrationException.class,
+                        exception -> assertThat(exception.getFailure())
+                                .isEqualTo(PatientRegistrationFailure.EMAIL_ALREADY_REGISTERED));
+        assertThat(userAccounts.count()).isEqualTo(1);
+        assertThat(patientProfiles.count()).isEqualTo(1);
     }
 
     @Test

@@ -159,6 +159,67 @@
     width: 100%;
 }
 
+.login-registration-success {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.75rem;
+    margin: 1rem 0 0.65rem;
+    padding: 0.85rem;
+    border: 1px solid #b9dfca;
+    border-radius: 0.75rem;
+    color: #17633f;
+    background: #edf9f2;
+}
+
+.login-registration-success > vaadin-icon {
+    flex: 0 0 auto;
+    width: 1.35rem;
+    height: 1.35rem;
+    margin-top: 0.1rem;
+}
+
+.login-registration-success h3,
+.login-registration-success p {
+    margin: 0;
+}
+
+.login-registration-success h3 {
+    color: #17633f;
+    font-size: 0.98rem;
+}
+
+.login-registration-success p {
+    margin-top: 0.2rem;
+    color: #356a50;
+    font-size: 0.9rem;
+    line-height: 1.45;
+}
+
+.login-signup-prompt {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    margin-top: 0.8rem;
+    padding: 0.85rem;
+    border-radius: 0.75rem;
+    color: #526b67;
+    background: #edf8f5;
+}
+
+.login-signup-prompt a {
+    color: #075f5a;
+    font-weight: 780;
+    text-decoration: none;
+}
+
+.login-signup-prompt a:hover,
+.login-signup-prompt a:focus-visible {
+    text-decoration: underline;
+    text-underline-offset: 0.25rem;
+}
+
 .demo-accounts {
     margin-top: 1rem;
     padding-top: 1rem;

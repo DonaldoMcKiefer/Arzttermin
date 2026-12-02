@@ -2,7 +2,7 @@
 
 Vaadin-Portal zur Vermittlung kurzfristig frei gewordener Arzttermine. Das MVP bildet den kompletten Weg von der einmaligen Patientensuche über die Auswahl durch eine Praxis bis zur verbindlichen Buchung und Portalgebühr ab.
 
-> **Nur Demo:** Alle Personen, Praxen und Termine sind synthetisch. Zahlungen werden simuliert und der klar gekennzeichnete lokale Demo-Kalender hat keine Verbindung zu einer Praxissoftware.
+> **Pilotbetrieb:** Demo-Zugänge, Praxen, Termine und Zahlungen sind synthetisch. Selbst erstellte Patientenkonten speichern die eingegebenen Konto- und Suchdaten; der Demo-Kalender hat keine Verbindung zu einer Praxissoftware.
 
 Die lokale Radiusberechnung verwendet für den Pilotbetrieb ausschließlich synthetische Berliner Koordinaten (PLZ 10115, 10117, 10119, 10178, 10247, 10435, 10437, 10961 und 10999). Eine spätere Geocoding-Anbindung ist hinter dem Ortsdienst austauschbar.
 
@@ -17,6 +17,14 @@ docker compose up -d
 ```
 
 Danach ist die Anwendung unter [http://localhost:8080](http://localhost:8080) erreichbar.
+
+## Patienten-Self-Signup
+
+Neue Patient:innen finden die Registrierung als primäre Aktion im sticky Header und Hero der Landingpage sowie direkt unter dem Loginformular. Die kanonische Route ist `/registrieren`; `/signup` funktioniert als Alias.
+
+Bei der Registrierung werden Anzeigename, E-Mail-Adresse, PLZ, Ort und ein eigenes Passwort erfasst. Account und Patientenprofil entstehen atomar in einer Transaktion. Die E-Mail-Adresse wird normalisiert und eindeutig gespeichert, das Passwort ausschließlich als BCrypt-Hash. Neue Konten erhalten fest die Rolle `PATIENT`; die Datenschutz-Einwilligung wird mit Zeitpunkt und Version protokolliert. Nach erfolgreicher Registrierung führt der Flow zurück zum Login und übernimmt die E-Mail-Adresse innerhalb der bestehenden Session, ohne sie in der URL zu veröffentlichen.
+
+Für den Pilot ist das Konto sofort nutzbar. Vor einer öffentlichen Liveschaltung sollten zusätzlich E-Mail-Verifikation, Passwort-zurücksetzen, Rate Limiting und gegebenenfalls Bot-Schutz ergänzt werden.
 
 ## Demo-Zugänge
 

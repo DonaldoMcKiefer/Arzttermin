@@ -16,6 +16,10 @@ public final class PortalViews {
     private PortalViews() {
     }
 
+    public record PatientProfileView(
+            String displayName, String postalCode, String city) {
+    }
+
     public record PatientRequestView(
             UUID id, Specialty specialty, AppointmentType appointmentType, String city, String postalCode,
             int radiusKm, List<AvailabilityWindow> windows, AvailabilityMode availabilityMode,

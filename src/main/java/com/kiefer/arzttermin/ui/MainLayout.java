@@ -1,5 +1,6 @@
 package com.kiefer.arzttermin.ui;
 
+import com.kiefer.arzttermin.repository.PatientProfileRepository;
 import com.kiefer.arzttermin.ui.i18n.I18n;
 import com.kiefer.arzttermin.ui.i18n.LanguageSelector;
 import com.vaadin.flow.component.Component;
@@ -25,9 +26,13 @@ import java.util.Collection;
 public class MainLayout extends AppLayout {
 
     private final AuthenticationContext authenticationContext;
+    private final PatientProfileRepository patientProfiles;
 
-    public MainLayout(AuthenticationContext authenticationContext) {
+    public MainLayout(
+            AuthenticationContext authenticationContext,
+            PatientProfileRepository patientProfiles) {
         this.authenticationContext = authenticationContext;
+        this.patientProfiles = patientProfiles;
         addClassName("main-layout");
         setPrimarySection(Section.DRAWER);
         addToNavbar(createHeader());
@@ -125,6 +130,12 @@ public class MainLayout extends AppLayout {
     }
 
     private String displayName(String username) {
+        String patientDisplayName = patientProfiles.findByUsername(username)
+                .map(profile -> profile.getDisplayName())
+                .orElse(null);
+        if (patientDisplayName != null) {
+            return patientDisplayName;
+        }
         return switch (username) {
             case "patient.anna" -> "Anna Demo";
             case "patient.ben" -> "Ben Demo";

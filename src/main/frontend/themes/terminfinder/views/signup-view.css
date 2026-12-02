@@ -1,0 +1,195 @@
+.signup-page {
+    position: relative;
+    box-sizing: border-box;
+    display: grid;
+    grid-template-columns: minmax(0, 0.9fr) minmax(26rem, 1.1fr);
+    align-items: center;
+    gap: clamp(2rem, 8vw, 7rem);
+    min-height: 100vh;
+    padding: clamp(5.5rem, 8vw, 7rem) clamp(1.5rem, 5vw, 5rem) clamp(2rem, 5vw, 5rem);
+    background:
+        radial-gradient(circle at 8% 8%, rgb(143 219 207 / 40%), transparent 30%),
+        linear-gradient(135deg, #edf8f5 0%, #f7faf9 55%, #eef5f3 100%);
+}
+
+.signup-topbar {
+    position: absolute;
+    inset-block-start: 1rem;
+    inset-inline: clamp(1rem, 5vw, 5rem);
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+}
+
+.signup-back-link {
+    color: #285753;
+    font-weight: 720;
+    text-decoration: none;
+}
+
+.signup-back-link:hover,
+.signup-back-link:focus-visible,
+.signup-login-prompt a:hover,
+.signup-login-prompt a:focus-visible {
+    color: #08736d;
+    text-decoration: underline;
+    text-underline-offset: 0.25rem;
+}
+
+.signup-introduction {
+    max-width: 42rem;
+}
+
+.signup-introduction .eyebrow {
+    margin-top: 2.3rem;
+}
+
+.signup-introduction h1 {
+    margin: 0.7rem 0 1rem;
+}
+
+.signup-introduction > p {
+    margin-bottom: 1.7rem;
+    color: #486562;
+    font-size: clamp(1.05rem, 2vw, 1.22rem);
+    line-height: 1.7;
+}
+
+.signup-benefit {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin-top: 0.8rem;
+    color: #365b57;
+    line-height: 1.5;
+}
+
+.signup-benefit vaadin-icon {
+    flex: 0 0 auto;
+    width: 1.35rem;
+    height: 1.35rem;
+    color: #08736d;
+}
+
+.signup-card {
+    box-sizing: border-box;
+    width: min(100%, 42rem);
+    justify-self: end;
+    padding: clamp(1.3rem, 3vw, 2rem);
+    border: 1px solid #dbe8e6;
+    border-radius: 1.25rem;
+    background: rgb(255 255 255 / 96%);
+    box-shadow: 0 24px 64px rgb(39 77 74 / 14%);
+}
+
+.signup-card h2 {
+    margin: 0;
+}
+
+.signup-card > p {
+    margin: 0.45rem 0 1rem;
+    line-height: 1.55;
+}
+
+.signup-form-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 0.7fr) minmax(0, 1.3fr);
+    gap: 0.65rem 0.8rem;
+}
+
+.signup-field-wide {
+    grid-column: 1 / -1;
+}
+
+.signup-card vaadin-checkbox {
+    margin-top: 1rem;
+}
+
+.signup-form-status {
+    margin-top: 0.8rem;
+    padding: 0.75rem 0.85rem;
+    border: 1px solid #efc7c4;
+    border-radius: 0.65rem;
+    color: #8c2c28;
+    background: #fff4f3;
+    line-height: 1.45;
+}
+
+.signup-submit {
+    width: 100%;
+    min-height: 3rem;
+    margin-top: 1rem;
+    font-weight: 780;
+}
+
+.signup-login-prompt {
+    margin-top: 1rem;
+    color: #5d706d;
+    text-align: center;
+}
+
+.signup-login-prompt a {
+    color: #075f5a;
+    font-weight: 760;
+    text-decoration: none;
+}
+
+@media (max-width: 900px) {
+    .signup-page {
+        grid-template-columns: 1fr;
+        align-content: start;
+        gap: 1.5rem;
+    }
+
+    .signup-introduction {
+        max-width: 46rem;
+    }
+
+    .signup-benefit {
+        display: none;
+    }
+
+    .signup-card {
+        width: 100%;
+        justify-self: stretch;
+    }
+}
+
+@media (max-width: 560px) {
+    .signup-page {
+        padding: 5rem 1rem 1rem;
+    }
+
+    .signup-topbar {
+        inset-inline: 1rem;
+    }
+
+    .signup-introduction .brand-lockup,
+    .signup-introduction > p {
+        display: none;
+    }
+
+    .signup-introduction .eyebrow {
+        margin-top: 0.8rem;
+    }
+
+    .signup-introduction h1 {
+        margin-bottom: 0;
+        font-size: 2rem;
+    }
+
+    .signup-card {
+        padding: 1rem;
+        border-radius: 1rem;
+    }
+
+    .signup-form-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .signup-field-wide {
+        grid-column: auto;
+    }
+}

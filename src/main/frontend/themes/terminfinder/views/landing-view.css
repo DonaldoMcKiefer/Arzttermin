@@ -76,6 +76,27 @@
     text-decoration: none;
 }
 
+.landing-signup-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.65rem;
+    box-sizing: border-box;
+    padding-inline: 1.1rem;
+    border-radius: 0.75rem;
+    color: #ffffff;
+    background: #08736d;
+    box-shadow: 0 8px 20px rgb(8 115 109 / 20%);
+    font-weight: 780;
+    text-decoration: none;
+}
+
+.landing-signup-link:hover,
+.landing-signup-link:focus-visible {
+    outline: 3px solid rgb(8 115 109 / 18%);
+    color: #ffffff;
+    background: #075f5a;
+}
+
 .landing-login-link:hover,
 .landing-login-link:focus-visible {
     outline: 3px solid rgb(8 115 109 / 16%);
@@ -478,8 +499,13 @@
     }
 
     .landing-login-link {
+        display: none;
+    }
+
+    .landing-signup-link {
         min-height: 2.5rem;
-        padding-inline: 0.85rem;
+        padding-inline: 0.75rem;
+        font-size: 0.9rem;
     }
 
     .landing-main {

@@ -58,7 +58,9 @@ public class LandingView extends Composite<Div> implements BeforeEnterObserver, 
         actions.addClassName("landing-header-actions");
         Anchor login = link("login", I18n.t("landing.nav.login"));
         login.addClassName("landing-login-link");
-        actions.add(login);
+        Anchor signup = link("registrieren", I18n.t("landing.nav.signup"));
+        signup.addClassName("landing-signup-link");
+        actions.add(login, signup);
 
         content.add(brand, navigation, actions);
         header.add(content);
@@ -85,9 +87,9 @@ public class LandingView extends Composite<Div> implements BeforeEnterObserver, 
 
         Div actions = new Div();
         actions.addClassName("landing-hero-actions");
-        Anchor primary = link("#how-it-works", I18n.t("landing.hero.primary"));
+        Anchor primary = link("registrieren", I18n.t("landing.hero.primary"));
         primary.addClassNames("landing-button", "landing-button-primary");
-        Anchor secondary = link("login", I18n.t("landing.hero.secondary"));
+        Anchor secondary = link("#how-it-works", I18n.t("landing.hero.secondary"));
         secondary.addClassNames("landing-button", "landing-button-secondary");
         actions.add(primary, secondary);
         copy.add(eyebrow, title, intro, actions);
@@ -188,6 +190,7 @@ public class LandingView extends Composite<Div> implements BeforeEnterObserver, 
         Div content = new Div();
         content.addClassName("landing-footer-content");
         content.add(new BrandLogo(), new Paragraph(I18n.t("landing.footer.copy")),
+                link("registrieren", I18n.t("landing.footer.signup")),
                 link("login", I18n.t("landing.footer.login")));
         footer.add(content);
         return footer;

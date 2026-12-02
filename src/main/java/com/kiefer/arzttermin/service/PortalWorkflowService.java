@@ -111,10 +111,19 @@ public class PortalWorkflowService {
     }
 
     @PreAuthorize("hasRole('PATIENT')")
+    @Transactional(readOnly = true)
+    public PortalViews.PatientProfileView patientProfile() {
+        PatientProfile patient = patientProfiles.findByUsername(currentActor.username())
+                .orElseThrow(() -> new PortalException("Für dieses Konto fehlt das Patientenprofil."));
+        return new PortalViews.PatientProfileView(
+                patient.getDisplayName(), patient.getPostalCode(), patient.getCity());
+    }
+
+    @PreAuthorize("hasRole('PATIENT')")
     @Transactional
     public UUID createSearchRequest(SearchRequestCommand command) {
         PatientProfile patient = patientProfiles.findByUsername(currentActor.username())
-                .orElseThrow(() -> new PortalException("Für dieses Demokonto fehlt das Patientenprofil."));
+                .orElseThrow(() -> new PortalException("Für dieses Konto fehlt das Patientenprofil."));
         validateSearchAvailability(command);
         String effectivePostalCode = command.postalCode().isBlank() ? patient.getPostalCode() : command.postalCode();
         String effectiveCity = command.city().isBlank() ? patient.getCity() : command.city();

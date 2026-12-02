@@ -1,14 +1,16 @@
 package com.kiefer.arzttermin.config;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.security.core.CredentialsContainer;
 import org.springframework.security.core.userdetails.UserDetails;
-import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SecurityConfigTest {
@@ -17,7 +19,7 @@ class SecurityConfigTest {
     void everyDemoAccountUsesTheFixedRealPasswordButNotTheDisplayedHint() {
         SecurityConfig config = new SecurityConfig();
         PasswordEncoder encoder = config.passwordEncoder();
-        UserDetailsService users = config.userDetailsService(encoder);
+        DemoUserAccountDirectory users = new DemoUserAccountDirectory(encoder);
 
         UserDetails patient = users.loadUserByUsername("patient.anna");
         UserDetails practice = users.loadUserByUsername("praxis.haut");
@@ -37,7 +39,7 @@ class SecurityConfigTest {
     void additionalDemoPracticesCanSignInWithThePracticeRole() {
         SecurityConfig config = new SecurityConfig();
         PasswordEncoder encoder = config.passwordEncoder();
-        UserDetailsService users = config.userDetailsService(encoder);
+        DemoUserAccountDirectory users = new DemoUserAccountDirectory(encoder);
 
         List.of(
                 "praxis.hausarzt.kreuzberg",
@@ -51,5 +53,17 @@ class SecurityConfigTest {
             assertTrue(practice.getAuthorities().stream()
                     .anyMatch(authority -> authority.getAuthority().equals("ROLE_PRACTICE")));
         });
+    }
+
+    @Test
+    void repeatedDemoLoginsReceiveIndependentCredentialObjects() {
+        DemoUserAccountDirectory users = new DemoUserAccountDirectory(new BCryptPasswordEncoder());
+
+        UserDetails first = users.loadUserByUsername("patient.anna");
+        ((CredentialsContainer) first).eraseCredentials();
+        UserDetails second = users.loadUserByUsername("patient.anna");
+
+        assertNotSame(first, second);
+        assertTrue(new BCryptPasswordEncoder().matches(DemoCredentials.PASSWORD, second.getPassword()));
     }
 }

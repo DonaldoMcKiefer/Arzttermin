@@ -1,6 +1,7 @@
 package com.kiefer.arzttermin.ui;
 
 import com.vaadin.flow.router.Route;
+import com.vaadin.flow.router.RouteAlias;
 import com.vaadin.flow.server.auth.AnonymousAllowed;
 import jakarta.annotation.security.PermitAll;
 import jakarta.annotation.security.RolesAllowed;
@@ -11,9 +12,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 class PublicRouteContractTest {
 
     @Test
-    void productLandingAndLoginAreAnonymousStandaloneRoutes() {
+    void productLandingLoginAndSignupAreAnonymousStandaloneRoutes() {
         Route landingRoute = LandingView.class.getAnnotation(Route.class);
         Route loginRoute = LoginView.class.getAnnotation(Route.class);
+        Route signupRoute = PatientSignupView.class.getAnnotation(Route.class);
+        RouteAlias signupAlias = PatientSignupView.class.getAnnotation(RouteAlias.class);
 
         assertThat(landingRoute).isNotNull();
         assertThat(landingRoute.value()).isEmpty();
@@ -24,6 +27,13 @@ class PublicRouteContractTest {
         assertThat(loginRoute.value()).isEqualTo("login");
         assertThat(loginRoute.layout()).isNotEqualTo(MainLayout.class);
         assertThat(LoginView.class.isAnnotationPresent(AnonymousAllowed.class)).isTrue();
+
+        assertThat(signupRoute).isNotNull();
+        assertThat(signupRoute.value()).isEqualTo("registrieren");
+        assertThat(signupRoute.layout()).isNotEqualTo(MainLayout.class);
+        assertThat(signupAlias).isNotNull();
+        assertThat(signupAlias.value()).isEqualTo("signup");
+        assertThat(PatientSignupView.class.isAnnotationPresent(AnonymousAllowed.class)).isTrue();
     }
 
     @Test

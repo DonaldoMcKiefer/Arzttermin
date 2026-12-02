@@ -1,6 +1,7 @@
 package com.kiefer.arzttermin.ui;
 
 import com.kiefer.arzttermin.config.DemoCredentials;
+import com.kiefer.arzttermin.ui.component.LegalLinks;
 import com.kiefer.arzttermin.ui.i18n.I18n;
 import com.kiefer.arzttermin.ui.i18n.LanguageSelector;
 import com.vaadin.flow.component.Composite;
@@ -65,7 +66,9 @@ public class LoginView extends Composite<Div> implements BeforeEnterObserver, Ha
         signInCard.add(title, subtitle, registrationSuccess, loginForm,
                 createSignupPrompt(), createAccountList());
 
-        page.add(topbar, introduction, signInCard);
+        LegalLinks legalLinks = new LegalLinks();
+        legalLinks.addClassName("public-page-legal-links");
+        page.add(topbar, introduction, signInCard, legalLinks);
     }
 
     private void configureLoginForm() {

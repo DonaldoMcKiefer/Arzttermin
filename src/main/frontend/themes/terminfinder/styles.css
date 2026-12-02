@@ -1,5 +1,6 @@
 @import url('./views/login-view.css');
 @import url('./views/shell.css');
+@import url('./views/legal-view.css');
 
 html {
     --lumo-primary-color: hsl(176, 86%, 27%);

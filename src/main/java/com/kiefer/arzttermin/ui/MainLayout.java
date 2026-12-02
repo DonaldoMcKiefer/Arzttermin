@@ -1,6 +1,7 @@
 package com.kiefer.arzttermin.ui;
 
 import com.kiefer.arzttermin.repository.PatientProfileRepository;
+import com.kiefer.arzttermin.ui.component.LegalLinks;
 import com.kiefer.arzttermin.ui.i18n.I18n;
 import com.kiefer.arzttermin.ui.i18n.LanguageSelector;
 import com.vaadin.flow.component.Component;
@@ -96,9 +97,13 @@ public class MainLayout extends AppLayout {
             navigation.add(navLink(I18n.t("nav.staff"), "staff", VaadinIcon.USERS));
         }
 
-        Div privacy = new Div(I18n.t("nav.privacy"));
-        privacy.addClassName("drawer-footnote");
-        drawer.add(brand, demo, navigation, privacy);
+        Div pilotNotice = new Div(I18n.t("nav.privacy"));
+        pilotNotice.addClassName("drawer-footnote");
+        LegalLinks legalLinks = new LegalLinks();
+        legalLinks.addClassName("drawer-legal-links");
+        Div drawerFooter = new Div(pilotNotice, legalLinks);
+        drawerFooter.addClassName("drawer-footer");
+        drawer.add(brand, demo, navigation, drawerFooter);
         return drawer;
     }
 

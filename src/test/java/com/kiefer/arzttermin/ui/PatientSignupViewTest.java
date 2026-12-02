@@ -6,6 +6,7 @@ import com.vaadin.flow.component.UI;
 import com.vaadin.flow.component.html.Anchor;
 import com.vaadin.flow.component.textfield.EmailField;
 import com.vaadin.flow.component.textfield.PasswordField;
+import com.vaadin.flow.internal.CurrentInstance;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -18,13 +19,16 @@ class PatientSignupViewTest {
 
     @AfterEach
     void clearCurrentUi() {
-        UI.setCurrent(null);
+        CurrentInstance.clearAll();
     }
 
     @Test
     void signupUsesAccountFriendlyFieldsAndOffersLoginReturn() {
-        UI.setCurrent(new UI());
-        PatientSignupView view = new PatientSignupView(mock(PatientRegistrationService.class));
+        PatientRegistrationService registrationService = mock(PatientRegistrationService.class);
+        CurrentInstance.clearAll();
+        UI ui = new UI();
+        UI.setCurrent(ui);
+        PatientSignupView view = new PatientSignupView(registrationService);
 
         EmailField email = descendants(view)
                 .filter(EmailField.class::isInstance)
@@ -39,6 +43,7 @@ class PatientSignupViewTest {
                 .map(Anchor.class::cast)
                 .map(Anchor::getHref))
                 .contains("login");
+        assertThat(UI.getCurrent()).isSameAs(ui);
     }
 
     private Stream<Component> descendants(Component component) {

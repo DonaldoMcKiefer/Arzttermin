@@ -15,7 +15,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class TranslationBundleTest {
 
-    private static final List<String> BUNDLES = List.of("common", "patient", "practice", "staff");
+    private static final List<String> BUNDLES = List.of("common", "legal", "patient", "practice", "staff");
     private static final List<String> LANGUAGE_SUFFIXES = List.of("", "_en", "_tr", "_ar", "_uk", "_ru");
     private static final List<String> PUBLIC_EXPERIENCE_KEYS = List.of(
             "landing.title",
@@ -28,14 +28,23 @@ class TranslationBundleTest {
             "login.role.patient.copy",
             "login.role.practice.copy",
             "login.role.staff.copy",
-            "login.back");
+            "login.back",
+            "legal.links.imprint",
+            "legal.links.privacy",
+            "legal.links.accessibility",
+            "legal.imprint.heading",
+            "legal.privacy.heading",
+            "legal.accessibility.heading");
     private static final List<String> BRANDED_TITLE_KEYS = List.of(
             "landing.title",
             "login.title",
             "home.title",
             "patient.page.title",
             "practice.page.title",
-            "staff.page.title");
+            "staff.page.title",
+            "legal.imprint.title",
+            "legal.privacy.title",
+            "legal.accessibility.title");
 
     @Test
     void everyTranslationBundleHasTheSameCompleteKeySet() throws IOException {
@@ -57,7 +66,7 @@ class TranslationBundleTest {
     }
 
     @Test
-    void translationsStayCompleteWhileInterfaceProviderExcludesArabic() {
+    void translationsStayCompleteForAllSixInterfaceLanguages() {
         for (SupportedLanguage language : SupportedLanguage.values()) {
             assertThat(I18n.translate("login.welcome", language.toLocale()))
                     .isNotBlank()
@@ -82,7 +91,7 @@ class TranslationBundleTest {
                 .containsExactlyElementsOf(I18n.interfaceLanguages().stream()
                         .map(SupportedLanguage::toLocale)
                         .toList())
-                .doesNotContain(SupportedLanguage.ARABIC.toLocale());
+                .contains(SupportedLanguage.ARABIC.toLocale());
     }
 
     private Properties load(String bundle, String suffix) throws IOException {

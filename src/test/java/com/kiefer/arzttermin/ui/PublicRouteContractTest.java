@@ -37,6 +37,13 @@ class PublicRouteContractTest {
     }
 
     @Test
+    void legalInformationIsAvailableWithoutAuthentication() {
+        assertAnonymousStandaloneRoute(ImprintView.class, "impressum");
+        assertAnonymousStandaloneRoute(PrivacyView.class, "datenschutz");
+        assertAnonymousStandaloneRoute(AccessibilityView.class, "barrierefreiheit");
+    }
+
+    @Test
     void authenticatedOverviewKeepsTheApplicationLayout() {
         Route route = HomeView.class.getAnnotation(Route.class);
 
@@ -55,5 +62,13 @@ class PublicRouteContractTest {
                 .containsExactly("PRACTICE");
         assertThat(StaffView.class.getAnnotation(RolesAllowed.class).value())
                 .containsExactly("STAFF");
+    }
+
+    private void assertAnonymousStandaloneRoute(Class<?> viewType, String expectedRoute) {
+        Route route = viewType.getAnnotation(Route.class);
+        assertThat(route).as("@Route on %s", viewType.getSimpleName()).isNotNull();
+        assertThat(route.value()).isEqualTo(expectedRoute);
+        assertThat(route.layout()).isNotEqualTo(MainLayout.class);
+        assertThat(viewType.isAnnotationPresent(AnonymousAllowed.class)).isTrue();
     }
 }

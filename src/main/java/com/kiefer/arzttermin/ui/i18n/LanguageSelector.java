@@ -11,6 +11,7 @@ public class LanguageSelector extends Select<SupportedLanguage> {
             SupportedLanguage.GERMAN, "🇩🇪",
             SupportedLanguage.ENGLISH, "🇬🇧",
             SupportedLanguage.TURKISH, "🇹🇷",
+            SupportedLanguage.ARABIC, "🇸🇦",
             SupportedLanguage.UKRAINIAN, "🇺🇦",
             SupportedLanguage.RUSSIAN, "🇷🇺");
 

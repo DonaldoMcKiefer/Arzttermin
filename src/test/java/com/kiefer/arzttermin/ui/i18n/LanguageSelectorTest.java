@@ -12,6 +12,7 @@ class LanguageSelectorTest {
         assertThat(LanguageSelector.selectorLabel(SupportedLanguage.GERMAN)).isEqualTo("🇩🇪 Deutsch");
         assertThat(LanguageSelector.selectorLabel(SupportedLanguage.ENGLISH)).isEqualTo("🇬🇧 English");
         assertThat(LanguageSelector.selectorLabel(SupportedLanguage.TURKISH)).isEqualTo("🇹🇷 Türkçe");
+        assertThat(LanguageSelector.selectorLabel(SupportedLanguage.ARABIC)).isEqualTo("🇸🇦 العربية");
         assertThat(LanguageSelector.selectorLabel(SupportedLanguage.UKRAINIAN)).isEqualTo("🇺🇦 Українська");
         assertThat(LanguageSelector.selectorLabel(SupportedLanguage.RUSSIAN)).isEqualTo("🇷🇺 Русский");
     }
@@ -25,6 +26,6 @@ class LanguageSelectorTest {
         assertThat(selector.getItemRenderer()).isNotNull();
         assertThat(selector.getListDataView().getItems())
                 .containsExactlyElementsOf(I18n.interfaceLanguages())
-                .doesNotContain(SupportedLanguage.ARABIC);
+                .contains(SupportedLanguage.ARABIC);
     }
 }

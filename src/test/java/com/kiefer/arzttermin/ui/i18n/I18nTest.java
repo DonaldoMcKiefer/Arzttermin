@@ -47,12 +47,12 @@ class I18nTest {
     }
 
     @Test
-    void formerlyStoredArabicSelectionFallsBackToGerman() {
+    void storedArabicSelectionRemainsSelectedAcrossReloads() {
         UI ui = uiWithLanguage("ARABIC", SupportedLanguage.ARABIC.toLocale());
         UI.setCurrent(ui);
 
-        assertThat(I18n.sessionLanguage(ui)).isEqualTo(SupportedLanguage.GERMAN);
-        assertThat(I18n.currentLocale()).isEqualTo(Locale.GERMAN);
+        assertThat(I18n.sessionLanguage(ui)).isEqualTo(SupportedLanguage.ARABIC);
+        assertThat(I18n.currentLocale()).isEqualTo(SupportedLanguage.ARABIC.toLocale());
     }
 
     @Test

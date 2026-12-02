@@ -22,9 +22,34 @@ Danach ist die Anwendung unter [http://localhost:8080](http://localhost:8080) er
 
 Neue Patient:innen finden die Registrierung als primäre Aktion im sticky Header und Hero der Landingpage sowie direkt unter dem Loginformular. Die kanonische Route ist `/registrieren`; `/signup` funktioniert als Alias.
 
-Bei der Registrierung werden Anzeigename, E-Mail-Adresse, PLZ, Ort und ein eigenes Passwort erfasst. Account und Patientenprofil entstehen atomar in einer Transaktion. Die E-Mail-Adresse wird normalisiert und eindeutig gespeichert, das Passwort ausschließlich als BCrypt-Hash. Neue Konten erhalten fest die Rolle `PATIENT`; die Datenschutz-Einwilligung wird mit Zeitpunkt und Version protokolliert. Nach erfolgreicher Registrierung führt der Flow zurück zum Login und übernimmt die E-Mail-Adresse innerhalb der bestehenden Session, ohne sie in der URL zu veröffentlichen.
+Bei der Registrierung werden Anzeigename, E-Mail-Adresse, PLZ, Ort und ein eigenes Passwort erfasst. Account und Patientenprofil entstehen atomar in einer Transaktion. Die E-Mail-Adresse wird normalisiert und eindeutig gespeichert, das Passwort ausschließlich als BCrypt-Hash. Neue Konten erhalten fest die Rolle `PATIENT`; die bestätigte Kenntnisnahme der verlinkten Datenschutzerklärung wird mit Zeitpunkt und Version protokolliert. Nach erfolgreicher Registrierung führt der Flow zurück zum Login und übernimmt die E-Mail-Adresse innerhalb der bestehenden Session, ohne sie in der URL zu veröffentlichen.
 
 Für den Pilot ist das Konto sofort nutzbar. Vor einer öffentlichen Liveschaltung sollten zusätzlich E-Mail-Verifikation, Passwort-zurücksetzen, Rate Limiting und gegebenenfalls Bot-Schutz ergänzt werden.
+
+## Rechtsseiten und Betreiberangaben
+
+Die öffentlichen Routen `/impressum`, `/datenschutz` und `/barrierefreiheit` sind vor und nach der Anmeldung erreichbar. Das Impressum bezieht sich auf § 5 DDG, der seit 2024 die frühere Anbieterkennzeichnung des Telemediengesetzes ersetzt. Die Barrierefreiheitsinformation beschreibt Dienstleistung und aktuellen Prüfstand nach Anlage 3 BFSG, ohne eine noch nicht auditierte Vollkonformität zu behaupten.
+
+Rechtlich relevante Betreiberangaben werden niemals aus synthetischen Demodaten erzeugt. Ohne echte Deployment-Konfiguration zeigen die Seiten deshalb sichtbar einen Entwurfsstatus. Vor einer öffentlichen Liveschaltung müssen mindestens folgende Variablen mit geprüften Angaben gesetzt werden:
+
+```bash
+LEGAL_OPERATOR_TYPE=NOT_CONFIGURED
+LEGAL_OPERATOR_NAME=
+LEGAL_STREET=
+LEGAL_POSTAL_CODE=
+LEGAL_CITY=
+LEGAL_COUNTRY=
+LEGAL_EMAIL=
+LEGAL_PHONE=
+LEGAL_PRIVACY_CONTACT=
+LEGAL_ACCESSIBILITY_CONTACT=
+LEGAL_HOSTING_PROVIDER=
+LEGAL_DISPUTE_RESOLUTION_STATUS=NOT_CONFIGURED
+```
+
+`LEGAL_OPERATOR_TYPE` muss nach Prüfung auf `NATURAL_PERSON` oder `LEGAL_ENTITY` gesetzt werden. Für `LEGAL_ENTITY` sind zusätzlich `LEGAL_LEGAL_FORM` und `LEGAL_REPRESENTED_BY` erforderlich. Soweit einschlägig stehen außerdem `LEGAL_REGISTER_COURT`, `LEGAL_REGISTER_NUMBER`, `LEGAL_VAT_ID`, `LEGAL_ECONOMIC_ID` und `LEGAL_SUPERVISORY_AUTHORITY` bereit. Der Streitbeilegungsstatus muss nach tatsächlicher Prüfung auf `PARTICIPATES` oder `DOES_NOT_PARTICIPATE` gesetzt werden; bei Teilnahme ist außerdem `LEGAL_DISPUTE_RESOLUTION_BODY` erforderlich.
+
+Die Seiten sind technische, an den aktuellen MVP angepasste Entwürfe. Insbesondere Rechtsgrundlage und Nachweisprozess für gesundheitsbezogene Suchdaten, konkrete Löschfristen, Auftragsverarbeiter, mögliche Drittlandtransfers sowie AGB und Widerrufsbelehrung müssen vor einem echten B2C-Betrieb durch den Betreiber rechtlich finalisiert werden.
 
 ## Demo-Zugänge
 

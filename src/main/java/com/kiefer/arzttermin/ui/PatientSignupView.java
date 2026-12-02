@@ -4,6 +4,7 @@ import com.kiefer.arzttermin.service.PatientRegistrationException;
 import com.kiefer.arzttermin.service.PatientRegistrationFailure;
 import com.kiefer.arzttermin.service.PatientRegistrationService;
 import com.kiefer.arzttermin.service.dto.PatientRegistrationCommand;
+import com.kiefer.arzttermin.ui.component.LegalLinks;
 import com.kiefer.arzttermin.ui.i18n.I18n;
 import com.kiefer.arzttermin.ui.i18n.LanguageSelector;
 import com.vaadin.flow.component.Composite;
@@ -47,7 +48,7 @@ public class PatientSignupView extends Composite<Div> implements BeforeEnterObse
     private final PasswordField password = new PasswordField(I18n.t("signup.field.password"));
     private final PasswordField passwordConfirmation =
             new PasswordField(I18n.t("signup.field.password_confirmation"));
-    private final Checkbox privacyConsent = new Checkbox(I18n.t("signup.field.privacy"));
+    private final Checkbox privacyConsent = new Checkbox(I18n.t("legal.signup.privacy_acknowledgement"));
     private final Div formStatus = new Div();
     private final Button submit = new Button(I18n.t("signup.submit"), VaadinIcon.USER_CHECK.create());
 
@@ -57,7 +58,9 @@ public class PatientSignupView extends Composite<Div> implements BeforeEnterObse
 
         Div page = getContent();
         page.addClassName("signup-page");
-        page.add(createTopbar(), createIntroduction(), createSignupCard());
+        LegalLinks legalLinks = new LegalLinks();
+        legalLinks.addClassName("public-page-legal-links");
+        page.add(createTopbar(), createIntroduction(), createSignupCard(), legalLinks);
     }
 
     private Div createTopbar() {
@@ -118,7 +121,11 @@ public class PatientSignupView extends Composite<Div> implements BeforeEnterObse
                 new Anchor("login", I18n.t("signup.login.cta")));
         signIn.addClassName("signup-login-prompt");
 
-        card.add(title, subtitle, grid, privacyConsent, formStatus, submit, signIn);
+        Div privacyNotice = new Div(privacyConsent,
+                new Anchor("datenschutz", I18n.t("legal.signup.privacy_link")));
+        privacyNotice.addClassName("signup-privacy-notice");
+
+        card.add(title, subtitle, grid, privacyNotice, formStatus, submit, signIn);
         return card;
     }
 
@@ -222,7 +229,7 @@ public class PatientSignupView extends Composite<Div> implements BeforeEnterObse
                 markInvalid(passwordConfirmation, "signup.error.password_mismatch");
                 yield "signup.error.password_mismatch";
             }
-            case PRIVACY_CONSENT_REQUIRED -> "signup.error.privacy";
+            case PRIVACY_CONSENT_REQUIRED -> "legal.signup.privacy_required";
         };
         if (failure == PatientRegistrationFailure.PRIVACY_CONSENT_REQUIRED) {
             privacyConsent.setInvalid(true);

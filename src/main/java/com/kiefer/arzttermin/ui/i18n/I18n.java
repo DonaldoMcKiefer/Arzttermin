@@ -17,6 +17,7 @@ public final class I18n {
 
     private static final List<String> BUNDLE_NAMES = List.of(
             "i18n.common",
+            "i18n.legal",
             "i18n.patient",
             "i18n.practice",
             "i18n.staff");
@@ -26,6 +27,7 @@ public final class I18n {
             SupportedLanguage.GERMAN,
             SupportedLanguage.ENGLISH,
             SupportedLanguage.TURKISH,
+            SupportedLanguage.ARABIC,
             SupportedLanguage.UKRAINIAN,
             SupportedLanguage.RUSSIAN);
 

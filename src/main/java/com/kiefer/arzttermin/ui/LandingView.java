@@ -2,6 +2,7 @@ package com.kiefer.arzttermin.ui;
 
 import com.kiefer.arzttermin.ui.i18n.I18n;
 import com.kiefer.arzttermin.ui.i18n.LanguageSelector;
+import com.kiefer.arzttermin.ui.component.LegalLinks;
 import com.vaadin.flow.component.Composite;
 import com.vaadin.flow.component.dependency.CssImport;
 import com.vaadin.flow.component.html.Anchor;
@@ -191,7 +192,8 @@ public class LandingView extends Composite<Div> implements BeforeEnterObserver, 
         content.addClassName("landing-footer-content");
         content.add(new BrandLogo(), new Paragraph(I18n.t("landing.footer.copy")),
                 link("registrieren", I18n.t("landing.footer.signup")),
-                link("login", I18n.t("landing.footer.login")));
+                link("login", I18n.t("landing.footer.login")),
+                new LegalLinks());
         footer.add(content);
         return footer;
     }

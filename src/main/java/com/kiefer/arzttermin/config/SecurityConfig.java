@@ -2,6 +2,7 @@ package com.kiefer.arzttermin.config;
 
 import com.kiefer.arzttermin.service.PracticeAccess;
 import com.kiefer.arzttermin.ui.LoginView;
+import com.kiefer.arzttermin.web.PracticeTrainingMediaController;
 import com.vaadin.flow.spring.security.VaadinSecurityConfigurer;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -35,6 +36,8 @@ public class SecurityConfig {
         http.userDetailsService(portalUserDetailsService);
         http.headers(headers -> headers.referrerPolicy(policy -> policy.policy(ReferrerPolicy.NO_REFERRER)));
         http.addFilterAfter(new PracticeSessionFilter(practiceAccess), AnonymousAuthenticationFilter.class);
+        http.authorizeHttpRequests(authorize -> authorize
+                .requestMatchers(PracticeTrainingMediaController.MEDIA_BASE_PATH + "/**").hasRole("PRACTICE"));
         http.with(VaadinSecurityConfigurer.vaadin(), configurer -> configurer
                 .loginView(LoginView.class));
         return http.build();

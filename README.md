@@ -124,6 +124,14 @@ Bestandstermine und freigegebene Portal-Termine bleiben fachlich getrennt. Es we
 
 Die Vorlage enthält `Start`, `Dauer_Minuten`, `Fachrichtung`, `Terminart`, `Abrechnungsarten`, `Neupatienten` und optional `Behandlungskosten`. Startzeiten sind Berliner Ortszeit. Eine Beispielzeile mit zwei Abrechnungsarten lautet `2030-06-07 10:30;20;Dermatologie;Hautkrebs-Screening;Kassentermin|Privattermin;Ja;`. Der Import ist auf 200 Zeilen und 256 KiB pro Datei begrenzt und benötigt keine Patientendaten.
 
+### Praxisschulung
+
+Im Praxismenü **Schulung** öffnen (`/practice/schulung`). Die erste Lektion zeigt den CSV-Import in einem Bildschirmvideo aus der Demo-App. Dazu gibt es deutsche Untertitel, eine Kurzanleitung, eine Übungs-CSV und einen Link zum Import.
+
+Die Übungsdatei enthält vier synthetische Zeilen. Bei freien Ressourcen sind zwei Termine gültig, eine Zeile ist ein Duplikat und eine hat eine ungültige Dauer. Falls die Beispieldaten inzwischen in der Vergangenheit liegen, ersetzen Sie das Datum in allen Zeilen durch dasselbe künftige Datum. Im laufenden Praxisbetrieb die Übung nach der Vorschau beenden. Die Freigabe lässt sich mit einem Konto in der lokalen Demo durchspielen.
+
+Lektion und Reihenfolge werden in `PracticeTrainingView` im Quellcode gepflegt. Lektionstexte (`messages*.properties`), Video (`video.mp4`), Vorschaubild (`poster.jpg`), Untertitel (`untertitel-de.vtt`) und Übungsdatei (`uebung.csv`) liegen unter `src/main/resources/training/csv-import/`. Für Aktualisierungen die Dateien in der IDE ersetzen und die App neu bauen. Beim Austausch des Videos auch die Zeitmarken der Untertitel prüfen.
+
 ### Angebot und Buchung
 
 1. Als `praxis.haut` anmelden und die Praxisansicht öffnen.

@@ -96,6 +96,7 @@ public class MainLayout extends AppLayout {
         }
         if (hasRole(authorities, "PRACTICE")) {
             navigation.add(navLink(I18n.t("nav.practice"), "practice", VaadinIcon.CALENDAR));
+            navigation.add(navLink(I18n.t("training.title"), PracticeTrainingView.ROUTE, VaadinIcon.BOOK));
             if (practiceOnboarding.canManageEmployees()) {
                 navigation.add(navLink(I18n.t("practice.team.title"), "practice/team", VaadinIcon.USERS));
             }

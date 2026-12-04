@@ -22,7 +22,8 @@ public final class I18n {
             "i18n.practice",
             "i18n.practice_signup",
             "i18n.practice_team",
-            "i18n.staff");
+            "i18n.staff",
+            "training.csv-import.messages");
     private static final ResourceBundle.Control NO_DEFAULT_LOCALE_FALLBACK =
             ResourceBundle.Control.getNoFallbackControl(ResourceBundle.Control.FORMAT_PROPERTIES);
     private static final List<SupportedLanguage> INTERFACE_LANGUAGES = List.of(

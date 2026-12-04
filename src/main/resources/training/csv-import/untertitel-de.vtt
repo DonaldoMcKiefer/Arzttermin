@@ -1,0 +1,37 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:05.000
+Freie Termine per CSV importieren
+Eine Übung mit synthetischen Terminen.
+
+00:00:05.000 --> 00:00:10.000
+Öffnen Sie in der Praxisansicht unter
+„Freigegebene Termine“ den CSV-Import.
+
+00:00:10.000 --> 00:00:20.000
+Laden Sie die Excel-kompatible Vorlage herunter.
+Tragen Sie freie Termine ein und speichern Sie als CSV UTF-8.
+
+00:00:20.000 --> 00:00:29.000
+Wählen Sie Standort, Arzt und Raum.
+Wählen Sie dann die CSV-Datei aus.
+
+00:00:29.000 --> 00:00:35.000
+Klicken Sie auf „Vorschau erstellen“.
+Sie sehen den Status jeder Zeile.
+
+00:00:35.000 --> 00:00:43.000
+Hier sind zwei Termine bereit zur Freigabe.
+Eine Zeile ist doppelt, eine enthält eine ungültige Dauer.
+
+00:00:43.000 --> 00:00:49.000
+Klicken Sie auf „Gültige Termine freigeben“
+und bestätigen Sie die Freigabe.
+
+00:00:49.000 --> 00:00:55.000
+Das Ergebnis bestätigt zwei freigegebene Termine.
+Duplikat und fehlerhafte Zeile bleiben in der Liste sichtbar.
+
+00:00:55.000 --> 00:01:00.000
+Ein erneuter Upload legt dieselben Termine nicht erneut an.
+Kehren Sie zur Liste der freigegebenen Termine zurück.

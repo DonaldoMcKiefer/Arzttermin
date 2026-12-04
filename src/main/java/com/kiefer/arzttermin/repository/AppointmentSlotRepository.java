@@ -22,11 +22,11 @@ public interface AppointmentSlotRepository extends JpaRepository<AppointmentSlot
 
     @EntityGraph(attributePaths = {"practice", "practice.treatmentLanguages", "acceptedBillingTypes",
             "location", "doctor", "room"})
-    List<AppointmentSlot> findByPractice_UsernameOrderByStartAtDesc(String username);
+    List<AppointmentSlot> findByPractice_IdOrderByStartAtDesc(UUID practiceId);
 
     @EntityGraph(attributePaths = {"practice", "practice.treatmentLanguages", "acceptedBillingTypes",
             "location", "doctor", "room"})
-    Optional<AppointmentSlot> findByIdAndPractice_Username(UUID id, String username);
+    Optional<AppointmentSlot> findByIdAndPractice_Id(UUID id, UUID practiceId);
 
     @EntityGraph(attributePaths = {"practice", "practice.treatmentLanguages", "acceptedBillingTypes",
             "location", "doctor", "room"})
@@ -38,13 +38,13 @@ public interface AppointmentSlotRepository extends JpaRepository<AppointmentSlot
     @Query("""
             select slot
             from AppointmentSlot slot
-            where slot.practice.username = :username
+            where slot.practice.id = :practiceId
               and slot.startAt >= :fromInclusive
               and slot.startAt < :toExclusive
             order by slot.startAt
             """)
-    List<AppointmentSlot> findByPracticeUsernameAndStartAtRange(
-            @Param("username") String username,
+    List<AppointmentSlot> findByPracticeIdAndStartAtRange(
+            @Param("practiceId") UUID practiceId,
             @Param("fromInclusive") LocalDateTime fromInclusive,
             @Param("toExclusive") LocalDateTime toExclusive);
 
@@ -52,13 +52,13 @@ public interface AppointmentSlotRepository extends JpaRepository<AppointmentSlot
     @Query("""
             select slot
             from AppointmentSlot slot
-            where slot.practice.username = :username
+            where slot.practice.id = :practiceId
               and slot.startAt >= :fromInclusive
               and slot.startAt < :toExclusive
             order by slot.startAt
             """)
-    List<AppointmentSlot> findByPracticeUsernameAndStartAtRangeForUpdate(
-            @Param("username") String username,
+    List<AppointmentSlot> findByPracticeIdAndStartAtRangeForUpdate(
+            @Param("practiceId") UUID practiceId,
             @Param("fromInclusive") LocalDateTime fromInclusive,
             @Param("toExclusive") LocalDateTime toExclusive);
 }

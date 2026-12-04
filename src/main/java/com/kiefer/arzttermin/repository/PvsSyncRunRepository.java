@@ -24,10 +24,6 @@ public interface PvsSyncRunRepository extends JpaRepository<PvsSyncRun, UUID> {
     Page<PvsSyncRun> findByIntegration_IdOrderByStartedAtDesc(
             UUID integrationId, Pageable pageable);
 
-    @EntityGraph(attributePaths = {"integration", "integration.practice"})
-    Page<PvsSyncRun> findByIntegration_Practice_UsernameOrderByStartedAtDescIdDesc(
-            String username, Pageable pageable);
-
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @EntityGraph(attributePaths = {"integration", "integration.practice"})
     Optional<PvsSyncRun> findFirstByIntegration_IdAndStatusOrderByStartedAtDesc(

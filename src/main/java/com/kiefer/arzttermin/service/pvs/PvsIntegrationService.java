@@ -9,6 +9,7 @@ import com.kiefer.arzttermin.repository.PracticePvsIntegrationRepository;
 import com.kiefer.arzttermin.repository.PracticeRepository;
 import com.kiefer.arzttermin.service.CurrentActor;
 import com.kiefer.arzttermin.service.PortalException;
+import com.kiefer.arzttermin.service.PracticeAccess;
 import com.kiefer.arzttermin.service.pvs.dto.PvsIntegrationAdminView;
 import com.kiefer.arzttermin.service.pvs.dto.PvsIntegrationView;
 import com.kiefer.arzttermin.service.pvs.dto.PvsSyncReceipt;
@@ -36,6 +37,7 @@ public class PvsIntegrationService {
     private final PvsSyncTransactionCoordinator syncTransactions;
     private final PvsIntegrationProperties properties;
     private final CurrentActor currentActor;
+    private final PracticeAccess practiceAccess;
     private final Clock clock;
 
     public PvsIntegrationService(
@@ -45,6 +47,7 @@ public class PvsIntegrationService {
             PvsSyncTransactionCoordinator syncTransactions,
             PvsIntegrationProperties properties,
             CurrentActor currentActor,
+            PracticeAccess practiceAccess,
             Clock clock) {
         this.integrations = integrations;
         this.practices = practices;
@@ -52,14 +55,20 @@ public class PvsIntegrationService {
         this.syncTransactions = syncTransactions;
         this.properties = properties;
         this.currentActor = currentActor;
+        this.practiceAccess = practiceAccess;
         this.clock = clock;
     }
 
     @Transactional(readOnly = true)
     @PreAuthorize("hasRole('PRACTICE')")
     public Optional<PvsIntegrationView> ownIntegration() {
-        return integrations.findByPractice_Username(currentActor.username())
+        return integrations.findByPractice_Id(practiceAccess.requirePracticeId())
                 .map(this::toView);
+    }
+
+    @PreAuthorize("hasRole('PRACTICE')")
+    public boolean canRequestActivation() {
+        return practiceAccess.canConfigurePractice();
     }
 
     @Transactional
@@ -67,7 +76,8 @@ public class PvsIntegrationService {
     public PvsIntegrationView requestActivation(PvsProvider provider) {
         PvsProvider requestedProvider = Objects.requireNonNull(provider, "provider");
         String actor = currentActor.username();
-        Practice practice = practices.findByUsernameForUpdate(actor)
+        UUID practiceId = practiceAccess.requirePracticeConfigurationId();
+        Practice practice = practices.findByIdForUpdate(practiceId)
                 .orElseThrow(() -> new PortalException("Für dieses Praxiskonto fehlt die Praxis."));
         Instant now = Instant.now(clock);
         PvsIntegrationMode mode = effectiveMode();
@@ -76,7 +86,7 @@ public class PvsIntegrationService {
                 : null;
 
         PracticePvsIntegration integration = integrations
-                .findByPractice_UsernameForUpdate(actor)
+                .findByPracticeIdForUpdate(practiceId)
                 .orElse(null);
         if (integration == null) {
             integration = integrations.save(new PracticePvsIntegration(
@@ -175,8 +185,8 @@ public class PvsIntegrationService {
 
     @PreAuthorize("hasRole('PRACTICE')")
     public PvsSyncReceipt synchronizeOwn() {
-        String actor = currentActor.username();
-        PreparedPvsSync prepared = syncTransactions.prepareOwn(actor, actor);
+        PreparedPvsSync prepared = syncTransactions.prepareOwn(
+                practiceAccess.requirePracticeId(), currentActor.username());
         return invokeConnector(prepared);
     }
 

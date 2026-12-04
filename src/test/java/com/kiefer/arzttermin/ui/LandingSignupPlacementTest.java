@@ -33,6 +33,12 @@ class LandingSignupPlacementTest {
         assertThat(signupLinks)
                 .extracting(anchor -> anchor.getText())
                 .allSatisfy(text -> assertThat(text).isNotBlank());
+
+        assertThat(descendants(view)
+                .filter(Anchor.class::isInstance)
+                .map(Anchor.class::cast)
+                .map(Anchor::getHref))
+                .contains("praxis/registrieren");
     }
 
     private Stream<Component> descendants(Component component) {

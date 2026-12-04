@@ -2,6 +2,7 @@ package com.kiefer.arzttermin.ui;
 
 import com.kiefer.arzttermin.repository.PatientProfileRepository;
 import com.kiefer.arzttermin.service.PatientRegistrationService;
+import com.kiefer.arzttermin.service.PracticeOnboardingService;
 import com.kiefer.arzttermin.ui.component.LegalLinks;
 import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.UI;
@@ -41,19 +42,22 @@ class LegalLinkPlacementTest {
         PatientRegistrationService registrationService = mock(PatientRegistrationService.class);
         AuthenticationContext authenticationContext = mock(AuthenticationContext.class);
         when(patientProfiles.findByUsername(anyString())).thenReturn(Optional.empty());
-        UI.setCurrent(new UI());
+        PracticeOnboardingService practiceOnboarding = mock(PracticeOnboardingService.class);
+        UI ui = new UI();
+        UI.setCurrent(ui);
 
         List<Component> surfaces = List.of(
                 new LandingView(),
                 new LoginView(),
                 new PatientSignupView(registrationService),
-                new MainLayout(authenticationContext, patientProfiles));
+                new MainLayout(authenticationContext, patientProfiles, practiceOnboarding));
 
         for (Component surface : surfaces) {
             assertThat(descendants(surface).filter(LegalLinks.class::isInstance))
                     .as("legal navigation in %s", surface.getClass().getSimpleName())
                     .hasSize(1);
         }
+        assertThat(UI.getCurrent()).isSameAs(ui);
     }
 
     private Stream<Component> descendants(Component component) {

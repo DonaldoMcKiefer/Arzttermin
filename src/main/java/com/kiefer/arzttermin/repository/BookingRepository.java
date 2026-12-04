@@ -27,14 +27,9 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
             "appointmentOffer", "appointmentOffer.offeredTreatmentLanguages"})
     List<Booking> findBySearchRequest_Patient_UsernameOrderByBookedAtDesc(String username);
 
-    @EntityGraph(attributePaths = {"appointmentSlot", "searchRequest", "searchRequest.patient"})
-    List<Booking> findByAppointmentSlot_Practice_UsernameOrderByBookedAtDesc(String username);
-
     @EntityGraph(attributePaths = {
             "appointmentSlot", "appointmentSlot.practice", "searchRequest",
             "appointmentOffer", "appointmentOffer.offeredTreatmentLanguages"})
     Optional<Booking> findByIdAndSearchRequest_Patient_Username(UUID id, String username);
 
-    @EntityGraph(attributePaths = {"appointmentSlot", "searchRequest", "searchRequest.patient"})
-    Optional<Booking> findByIdAndAppointmentSlot_Practice_Username(UUID id, String username);
 }

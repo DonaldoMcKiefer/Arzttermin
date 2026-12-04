@@ -1,0 +1,67 @@
+.practice-onboarding-page .signup-introduction > p {
+    display: block;
+}
+
+.practice-onboarding-page .signup-card > a {
+    display: inline-block;
+    margin-block-start: 1rem;
+    color: #075f5a;
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+}
+
+.practice-signup-steps {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    margin: 0 0 1.25rem;
+    padding: 0;
+    list-style: none;
+}
+
+.practice-signup-steps li {
+    border: 1px solid #dbe8e6;
+    border-radius: 0.55rem;
+    padding: 0.4rem 0.65rem;
+    color: #486562;
+    font-size: 0.85rem;
+}
+
+.practice-signup-steps li[aria-current="step"] {
+    border-color: #08736d;
+    color: #075f5a;
+    background: #edf8f5;
+    font-weight: 750;
+}
+
+.practice-onboarding-page .signup-card [tabindex="-1"]:focus-visible,
+.practice-onboarding-page .signup-card > a:focus-visible {
+    outline: 2px solid #08736d;
+    outline-offset: 4px;
+}
+
+.practice-signup-review {
+    display: grid;
+    gap: 0.2rem;
+    padding: 0.85rem 1rem;
+    border: 1px solid #dbe8e6;
+    border-radius: 0.75rem;
+    background: #f7faf9;
+    overflow-wrap: anywhere;
+}
+
+.practice-signup-review h3 {
+    margin: 0.75rem 0 0;
+}
+
+.practice-signup-review h3:first-child {
+    margin-top: 0;
+}
+
+.practice-onboarding-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0.55rem;
+    margin-block-start: 1rem;
+}

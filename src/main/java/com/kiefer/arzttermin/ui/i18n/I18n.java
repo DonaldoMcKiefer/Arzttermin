@@ -20,6 +20,8 @@ public final class I18n {
             "i18n.legal",
             "i18n.patient",
             "i18n.practice",
+            "i18n.practice_signup",
+            "i18n.practice_team",
             "i18n.staff");
     private static final ResourceBundle.Control NO_DEFAULT_LOCALE_FALLBACK =
             ResourceBundle.Control.getNoFallbackControl(ResourceBundle.Control.FORMAT_PROPERTIES);

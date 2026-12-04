@@ -194,6 +194,11 @@ public class PracticeView extends Composite<Div> implements HasDynamicTitle {
                 meta(I18n.t("practice.pvs.status.label"), I18n.t("practice.pvs.status.notRequested")));
         summary.addClassName("pvs-integration-summary");
 
+        if (!pvsIntegrationService.canRequestActivation()) {
+            pvsIntegrationContent.add(summary);
+            return;
+        }
+
         ComboBox<PvsProvider> provider = new ComboBox<>(I18n.t("practice.pvs.provider.label"));
         provider.setItems(PvsProvider.values());
         provider.setItemLabelGenerator(this::pvsProviderLabel);

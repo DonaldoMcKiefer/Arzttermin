@@ -36,6 +36,7 @@ public class PrivacyView extends LegalPage implements HasDynamicTitle {
                         "legal.privacy.processing.search",
                         "legal.privacy.processing.transaction",
                         "legal.privacy.processing.practice",
+                        "legal.privacy.processing.onboarding",
                         "legal.privacy.processing.session"));
 
         addSection("legal.privacy.purposes.heading",
@@ -56,6 +57,8 @@ public class PrivacyView extends LegalPage implements HasDynamicTitle {
                 bulletList(
                         "legal.privacy.recipients.practices",
                         "legal.privacy.recipients.staff",
+                        "legal.privacy.recipients.practice_admin",
+                        "legal.privacy.recipients.mail",
                         "legal.privacy.recipients.payment",
                         "legal.privacy.recipients.pvs"),
                 field("legal.field.hosting_provider", legal.getHostingProvider()),

@@ -17,7 +17,7 @@ import java.util.UUID;
 public interface PracticeAppointmentRepository extends JpaRepository<PracticeAppointment, UUID> {
 
     @EntityGraph(attributePaths = {"practice", "releasedSlot", "location", "doctor", "room"})
-    List<PracticeAppointment> findByPractice_UsernameOrderByStartsAtAsc(String username);
+    List<PracticeAppointment> findByPractice_IdOrderByStartsAtAsc(UUID practiceId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select appointment from PracticeAppointment appointment where appointment.id = :id")
@@ -39,13 +39,13 @@ public interface PracticeAppointmentRepository extends JpaRepository<PracticeApp
     @Query("""
             select appointment
             from PracticeAppointment appointment
-            where appointment.practice.username = :username
+            where appointment.practice.id = :practiceId
               and appointment.startsAt >= :fromInclusive
               and appointment.startsAt < :toExclusive
             order by appointment.startsAt
             """)
-    List<PracticeAppointment> findByPracticeUsernameAndStartsAtRange(
-            @Param("username") String username,
+    List<PracticeAppointment> findByPracticeIdAndStartsAtRange(
+            @Param("practiceId") UUID practiceId,
             @Param("fromInclusive") LocalDateTime fromInclusive,
             @Param("toExclusive") LocalDateTime toExclusive);
 }

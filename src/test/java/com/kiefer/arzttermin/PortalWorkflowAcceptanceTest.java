@@ -130,6 +130,8 @@ class PortalWorkflowAcceptanceTest {
     private static final String ANNA = "patient.anna";
     private static final String BEN = "patient.ben";
     private static final String PRACTICE = "praxis.haut";
+    private static final String FOREIGN_PRACTICE = "praxis.derma.friedrich";
+    private static final String ARABIC_PRACTICE = "praxis.derma.invaliden";
 
     @Container
     @ServiceConnection
@@ -295,7 +297,7 @@ class PortalWorkflowAcceptanceTest {
     @Test
     void pvsActivationIsTenantSafeIdempotentAndAuditsTheThreeMonthSimulation() {
         Practice practice = savePractice();
-        savePractice("praxis.fremd", "Fremde Praxis", "10999");
+        savePractice(FOREIGN_PRACTICE, "Fremde Praxis", "10999");
 
         assertThatThrownBy(() -> asPatient(ANNA, () ->
                 pvsIntegrationService.requestActivation(PvsProvider.MEDATIXX_HEALTHHUB)))
@@ -319,10 +321,10 @@ class PortalWorkflowAcceptanceTest {
                 .isInstanceOf(PortalException.class)
                 .hasMessageContaining("aktivierte");
 
-        assertThat(runAs("praxis.fremd", "PRACTICE", pvsIntegrationService::ownIntegration))
+        assertThat(runAs(FOREIGN_PRACTICE, "PRACTICE", pvsIntegrationService::ownIntegration))
                 .isEmpty();
         assertThatThrownBy(() -> runAs(
-                "praxis.fremd", "PRACTICE", pvsIntegrationService::synchronizeOwn))
+                FOREIGN_PRACTICE, "PRACTICE", pvsIntegrationService::synchronizeOwn))
                 .isInstanceOf(PortalException.class)
                 .hasMessageContaining("noch keine PVS-Schnittstelle");
         assertThatThrownBy(() -> asPractice(() -> pvsIntegrationService.activate(requested.id())))
@@ -409,13 +411,13 @@ class PortalWorkflowAcceptanceTest {
     @Test
     void livePvsTenantReferenceIsUniqueAndUnconfiguredGatewayFailureRemainsAuditable() {
         savePractice();
-        savePractice("praxis.fremd", "Fremde Praxis", "10999");
+        savePractice(FOREIGN_PRACTICE, "Fremde Praxis", "10999");
         pvsIntegrationProperties.setLiveEnabled(true);
         pvsIntegrationProperties.setMedatixxHealthhubEnabled(true);
 
         PvsIntegrationView firstRequest = asPractice(() ->
                 pvsIntegrationService.requestActivation(PvsProvider.MEDATIXX_HEALTHHUB));
-        PvsIntegrationView secondRequest = runAs("praxis.fremd", "PRACTICE", () ->
+        PvsIntegrationView secondRequest = runAs(FOREIGN_PRACTICE, "PRACTICE", () ->
                 pvsIntegrationService.requestActivation(PvsProvider.MEDATIXX_HEALTHHUB));
 
         PvsIntegrationAdminView firstActivation = asStaff(() ->
@@ -433,7 +435,8 @@ class PortalWorkflowAcceptanceTest {
         assertThat(failed.message()).doesNotContain("token", "secret", "patient");
         assertThat(pvsSyncRuns.findById(failed.runId()).orElseThrow().getStatus())
                 .isEqualTo(PvsSyncRunStatus.FAILED);
-        assertThat(pvsIntegrations.findByPractice_Username(PRACTICE).orElseThrow().getLastSyncStatus())
+        UUID practiceId = practices.findByUsername(PRACTICE).orElseThrow().getId();
+        assertThat(pvsIntegrations.findByPractice_Id(practiceId).orElseThrow().getLastSyncStatus())
                 .isEqualTo(PvsSyncRunStatus.FAILED);
     }
 
@@ -602,7 +605,7 @@ class PortalWorkflowAcceptanceTest {
     @Test
     void practiceCanCreateListAndUpdateItsOwnScheduledAppointments() {
         savePractice();
-        savePractice("praxis.fremd", "Fremde Praxis", "10999");
+        savePractice(FOREIGN_PRACTICE, "Fremde Praxis", "10999");
         LocalDateTime originalStart = tomorrowAtTenThirty();
         PracticeAppointmentCommand original = practiceAppointmentCommand(
                 "PAT-4711", AppointmentType.SKIN_CANCER_SCREENING, originalStart, 20);
@@ -610,7 +613,7 @@ class PortalWorkflowAcceptanceTest {
                 "FREMD-1", AppointmentType.CONSULTATION, originalStart.plusHours(1), 30);
 
         UUID appointmentId = asPractice(() -> workflow.createPracticeAppointment(original));
-        runAs("praxis.fremd", "PRACTICE", () -> workflow.createPracticeAppointment(foreign));
+        runAs(FOREIGN_PRACTICE, "PRACTICE", () -> workflow.createPracticeAppointment(foreign));
 
         assertThat(asPractice(workflow::practiceAppointments))
                 .singleElement()
@@ -721,7 +724,7 @@ class PortalWorkflowAcceptanceTest {
     @Test
     void anotherPracticeCannotUpdateCancelOrReleaseForeignAppointment() {
         savePractice();
-        savePractice("praxis.fremd", "Fremde Praxis", "10999");
+        savePractice(FOREIGN_PRACTICE, "Fremde Praxis", "10999");
         PracticeAppointmentCommand original = practiceAppointmentCommand(
                 "PAT-EIGEN", AppointmentType.CONSULTATION, tomorrowAtTenThirty(), 30);
         UUID appointmentId = asPractice(() -> workflow.createPracticeAppointment(original));
@@ -731,15 +734,15 @@ class PortalWorkflowAcceptanceTest {
         ReleaseAppointmentCommand release = new ReleaseAppointmentCommand(
                 Set.of(BillingType.STATUTORY), true, "Kassenleistung");
 
-        assertThatThrownBy(() -> runAs("praxis.fremd", "PRACTICE", () -> {
+        assertThatThrownBy(() -> runAs(FOREIGN_PRACTICE, "PRACTICE", () -> {
             workflow.updatePracticeAppointment(appointmentId, changed);
             return null;
         })).isInstanceOf(PortalException.class);
-        assertThatThrownBy(() -> runAs("praxis.fremd", "PRACTICE", () -> {
+        assertThatThrownBy(() -> runAs(FOREIGN_PRACTICE, "PRACTICE", () -> {
             workflow.cancelPracticeAppointment(appointmentId);
             return null;
         })).isInstanceOf(PortalException.class);
-        assertThatThrownBy(() -> runAs("praxis.fremd", "PRACTICE",
+        assertThatThrownBy(() -> runAs(FOREIGN_PRACTICE, "PRACTICE",
                 () -> workflow.releasePracticeAppointment(appointmentId, release)))
                 .isInstanceOf(PortalException.class);
 
@@ -841,10 +844,10 @@ class PortalWorkflowAcceptanceTest {
     @Test
     void resourcesAreTenantScopedAndRoomMustBelongToSelectedLocation() {
         savePractice();
-        savePractice("praxis.fremd", "Fremde Praxis", "10999");
+        savePractice(FOREIGN_PRACTICE, "Fremde Praxis", "10999");
         PortalViews.PracticeResourcesView own = asPractice(workflow::ownPracticeResources);
         PortalViews.PracticeResourcesView foreign = runAs(
-                "praxis.fremd", "PRACTICE", workflow::ownPracticeResources);
+                FOREIGN_PRACTICE, "PRACTICE", workflow::ownPracticeResources);
 
         assertThatThrownBy(() -> asPractice(() -> workflow.createPracticeAppointment(
                 resourceAppointmentCommand(
@@ -1055,7 +1058,7 @@ class PortalWorkflowAcceptanceTest {
     @Transactional
     void quotaSkipsOverlappingFreeAndStockAppointmentsAndEnforcesTenantAndRoleBoundaries() {
         Practice practice = savePractice();
-        savePractice("praxis.fremd", "Fremde Praxis", "10999");
+        savePractice(FOREIGN_PRACTICE, "Fremde Praxis", "10999");
         LocalDate occurrence = nextWeekdayAtLeast(DayOfWeek.WEDNESDAY, 3);
         saveSlot(practice, occurrence.atTime(10, 10), Set.of(BillingType.STATUTORY));
         asPractice(() -> workflow.createPracticeAppointment(practiceAppointmentCommand(
@@ -1074,8 +1077,8 @@ class PortalWorkflowAcceptanceTest {
                 .singleElement()
                 .extracting(AppointmentSlot::getStartAt)
                 .isEqualTo(occurrence.atTime(11, 0));
-        assertThat(runAs("praxis.fremd", "PRACTICE", workflow::recurringSlotQuotas)).isEmpty();
-        assertThatThrownBy(() -> runAs("praxis.fremd", "PRACTICE", () ->
+        assertThat(runAs(FOREIGN_PRACTICE, "PRACTICE", workflow::recurringSlotQuotas)).isEmpty();
+        assertThatThrownBy(() -> runAs(FOREIGN_PRACTICE, "PRACTICE", () ->
                 workflow.deactivateRecurringSlotQuota(receipt.quotaId())))
                 .isInstanceOf(PortalException.class);
         assertThat(asPractice(workflow::recurringSlotQuotas))
@@ -1463,7 +1466,7 @@ class PortalWorkflowAcceptanceTest {
                 PRACTICE, "Türkischsprachige Hautarztpraxis", "10117",
                 Set.of(SupportedLanguage.GERMAN, SupportedLanguage.TURKISH));
         Practice arabicPractice = savePractice(
-                "praxis.arabisch", "Arabischsprachige Hautarztpraxis", "10115",
+                ARABIC_PRACTICE, "Arabischsprachige Hautarztpraxis", "10115",
                 Set.of(SupportedLanguage.GERMAN, SupportedLanguage.ARABIC));
         PatientProfile anna = savePatient(ANNA, "Anna Alt", "10115");
         SearchRequest request = saveRequest(
@@ -1488,7 +1491,7 @@ class PortalWorkflowAcceptanceTest {
                     assertThat(match.requestId()).isEqualTo(request.getId());
                     assertThat(match.treatmentLanguage()).isEqualTo(SupportedLanguage.TURKISH);
                 });
-        assertThat(runAs("praxis.arabisch", "PRACTICE",
+        assertThat(runAs(ARABIC_PRACTICE, "PRACTICE",
                 () -> workflow.matchingRequests(arabicSlot.getId())))
                 .isEmpty();
 
@@ -1965,7 +1968,7 @@ class PortalWorkflowAcceptanceTest {
     @Test
     void ownPracticeDemandCountsAvailableSlotsAndDistinctMatchingPatients() {
         Practice practice = savePractice();
-        Practice otherPractice = savePractice("praxis.fremd", "Fremde Praxis", "10999");
+        Practice otherPractice = savePractice(FOREIGN_PRACTICE, "Fremde Praxis", "10999");
         LocalDateTime startsAt = LocalDate.now(clock).plusDays(3).atTime(10, 30);
 
         saveDemandSlot(
@@ -2061,8 +2064,9 @@ class PortalWorkflowAcceptanceTest {
     @Test
     void anotherPracticeCannotOfferOrCancelTheForeignSlot() {
         Scenario scenario = statutoryScenario();
+        savePractice(FOREIGN_PRACTICE, "Fremde Praxis", "10999");
 
-        assertThatThrownBy(() -> runAs("praxis.fremd", "PRACTICE",
+        assertThatThrownBy(() -> runAs(FOREIGN_PRACTICE, "PRACTICE",
                 () -> workflow.offerSlot(scenario.slot().getId(), scenario.benRequest().getId())))
                 .isInstanceOf(PortalException.class)
                 .hasMessageContaining("anderen Praxis");
@@ -2074,7 +2078,7 @@ class PortalWorkflowAcceptanceTest {
                 () -> workflow.offerSlot(scenario.slot().getId(), scenario.benRequest().getId()));
         PortalViews.BookingReceipt receipt = asPatient(BEN, () -> workflow.acceptOffer(offerId));
 
-        assertThatThrownBy(() -> runAs("praxis.fremd", "PRACTICE", () -> {
+        assertThatThrownBy(() -> runAs(FOREIGN_PRACTICE, "PRACTICE", () -> {
             workflow.cancelBooking(receipt.bookingId());
             return null;
         }))

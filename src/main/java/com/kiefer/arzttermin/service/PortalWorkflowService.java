@@ -50,6 +50,7 @@ public class PortalWorkflowService {
     private static final Currency EUR = Currency.getInstance("EUR");
 
     private final CurrentActor currentActor;
+    private final PracticeAccess practiceAccess;
     private final Clock clock;
     private final Duration offerValidity;
     private final PatientProfileRepository patientProfiles;
@@ -71,6 +72,7 @@ public class PortalWorkflowService {
 
     public PortalWorkflowService(
             CurrentActor currentActor,
+            PracticeAccess practiceAccess,
             Clock clock,
             @Value("${terminradar.offer-validity-minutes:30}") long offerValidityMinutes,
             PatientProfileRepository patientProfiles,
@@ -90,6 +92,7 @@ public class PortalWorkflowService {
             PracticeCalendarGateway calendarGateway,
             PaymentProvider paymentProvider) {
         this.currentActor = currentActor;
+        this.practiceAccess = practiceAccess;
         this.clock = clock;
         this.offerValidity = Duration.ofMinutes(offerValidityMinutes);
         this.patientProfiles = patientProfiles;
@@ -257,28 +260,25 @@ public class PortalWorkflowService {
     @PreAuthorize("hasRole('PRACTICE')")
     @Transactional(readOnly = true)
     public PortalViews.PracticeProfileView ownPracticeProfile() {
-        Practice practice = practices.findByUsername(currentActor.username())
-                .orElseThrow(() -> new PortalException("Für dieses Demokonto fehlt die Praxis."));
+        Practice practice = practices.findById(practiceAccess.requirePracticeId())
+                .orElseThrow(() -> new PortalException("Die Praxis wurde nicht gefunden."));
         return toPracticeProfileView(practice);
     }
 
     @PreAuthorize("hasRole('PRACTICE')")
     @Transactional
     public PortalViews.PracticeResourcesView ownPracticeResources() {
-        String username = currentActor.username();
-        Practice practice = practices.findByUsernameForUpdate(username)
-                .orElseThrow(() -> new PortalException("Für dieses Demokonto fehlt die Praxis."));
+        UUID practiceId = practiceAccess.requirePracticeId();
+        Practice practice = findPracticeForUpdate(practiceId);
         ensureDefaultResources(practice);
-        return toPracticeResourcesView(username);
+        return toPracticeResourcesView(practiceId);
     }
 
     @PreAuthorize("hasRole('PRACTICE')")
     @Transactional
     public UUID createPracticeLocation(PracticeLocationCommand command) {
         Objects.requireNonNull(command, "command");
-        String username = currentActor.username();
-        Practice practice = practices.findByUsernameForUpdate(username)
-                .orElseThrow(() -> new PortalException("Für dieses Demokonto fehlt die Praxis."));
+        Practice practice = findPracticeForUpdate(practiceAccess.requirePracticeId());
         ensureDefaultResources(practice);
         if (practiceLocations.existsByPractice_IdAndNameIgnoreCase(practice.getId(), command.name())) {
             throw new PortalException("Ein Standort mit diesem Namen ist bereits vorhanden.");
@@ -296,9 +296,7 @@ public class PortalWorkflowService {
     @Transactional
     public UUID createPracticeDoctor(PracticeDoctorCommand command) {
         Objects.requireNonNull(command, "command");
-        String username = currentActor.username();
-        Practice practice = practices.findByUsernameForUpdate(username)
-                .orElseThrow(() -> new PortalException("Für dieses Demokonto fehlt die Praxis."));
+        Practice practice = findPracticeForUpdate(practiceAccess.requirePracticeId());
         ensureDefaultResources(practice);
         if (practiceDoctors.existsByPractice_IdAndDisplayNameIgnoreCase(
                 practice.getId(), command.displayName())) {
@@ -312,12 +310,11 @@ public class PortalWorkflowService {
     @Transactional
     public UUID createPracticeRoom(PracticeRoomCommand command) {
         Objects.requireNonNull(command, "command");
-        String username = currentActor.username();
-        Practice practice = practices.findByUsernameForUpdate(username)
-                .orElseThrow(() -> new PortalException("Für dieses Demokonto fehlt die Praxis."));
+        UUID practiceId = practiceAccess.requirePracticeId();
+        Practice practice = findPracticeForUpdate(practiceId);
         ensureDefaultResources(practice);
         PracticeLocation location = practiceLocations
-                .findByIdAndPractice_Username(command.locationId(), username)
+                .findByIdAndPractice_Id(command.locationId(), practiceId)
                 .filter(PracticeLocation::isActive)
                 .orElseThrow(() -> new PortalException(
                         "Der ausgewählte Standort wurde nicht gefunden oder ist nicht aktiv."));
@@ -332,8 +329,7 @@ public class PortalWorkflowService {
     @Transactional
     public PortalViews.PracticeProfileView updatePracticeTreatmentLanguages(
             Set<SupportedLanguage> treatmentLanguages) {
-        Practice practice = practices.findByUsername(currentActor.username())
-                .orElseThrow(() -> new PortalException("Für dieses Demokonto fehlt die Praxis."));
+        Practice practice = findPracticeForUpdate(practiceAccess.requirePracticeId());
         practice.replaceTreatmentLanguages(treatmentLanguages);
         return toPracticeProfileView(practices.saveAndFlush(practice));
     }
@@ -341,8 +337,7 @@ public class PortalWorkflowService {
     @PreAuthorize("hasRole('PRACTICE')")
     @Transactional
     public UUID createPracticeAppointment(PracticeAppointmentCommand command) {
-        Practice practice = practices.findByUsernameForUpdate(currentActor.username())
-                .orElseThrow(() -> new PortalException("Für dieses Demokonto fehlt die Praxis."));
+        Practice practice = findPracticeForUpdate(practiceAccess.requirePracticeId());
         requireFuturePracticeAppointment(command.startsAt());
         SchedulingResources resources = resolveSchedulingResources(
                 practice, command.locationId(), command.doctorId(), command.roomId());
@@ -448,7 +443,7 @@ public class PortalWorkflowService {
     @PreAuthorize("hasRole('PRACTICE')")
     @Transactional(readOnly = true)
     public List<PortalViews.PracticeAppointmentView> practiceAppointments() {
-        return practiceAppointments.findByPractice_UsernameOrderByStartsAtAsc(currentActor.username()).stream()
+        return practiceAppointments.findByPractice_IdOrderByStartsAtAsc(practiceAccess.requirePracticeId()).stream()
                 .map(this::toPracticeAppointmentView)
                 .toList();
     }
@@ -457,19 +452,18 @@ public class PortalWorkflowService {
     @Transactional
     public RecurringSlotQuotaPreview previewRecurringSlotQuota(RecurringSlotQuotaCommand command) {
         Objects.requireNonNull(command, "command");
-        String username = currentActor.username();
-        Practice practice = practices.findByUsernameForUpdate(username)
-                .orElseThrow(() -> new PortalException("Für dieses Demokonto fehlt die Praxis."));
+        UUID practiceId = practiceAccess.requirePracticeId();
+        Practice practice = findPracticeForUpdate(practiceId);
         SchedulingResources resources = resolveSchedulingResources(
                 practice, command.locationId(), command.doctorId(), command.roomId());
         List<RecurringCandidate> candidates = validatedRecurringCandidates(command);
         if (recurringSlotQuotas
-                .findByPractice_UsernameAndIdempotencyKey(username, command.idempotencyKey())
+                .findByPractice_IdAndIdempotencyKey(practiceId, command.idempotencyKey())
                 .isPresent()) {
             return new RecurringSlotQuotaPreview(candidates.size(), List.of());
         }
 
-        RecurringConflictSources sources = recurringConflictSources(username, command, false);
+        RecurringConflictSources sources = recurringConflictSources(practiceId, command, false);
         List<RecurringSlotConflictView> conflicts = candidates.stream()
                 .map(candidate -> recurringConflict(candidate, sources, resources))
                 .filter(conflict -> !conflict.isEmpty())
@@ -491,12 +485,11 @@ public class PortalWorkflowService {
             List<RecurringSlotConflictDecision> conflictDecisions) {
         Objects.requireNonNull(command, "command");
         Objects.requireNonNull(conflictDecisions, "conflictDecisions");
-        String username = currentActor.username();
-        Practice practice = practices.findByUsernameForUpdate(username)
-                .orElseThrow(() -> new PortalException("Für dieses Demokonto fehlt die Praxis."));
+        UUID practiceId = practiceAccess.requirePracticeId();
+        Practice practice = findPracticeForUpdate(practiceId);
 
         RecurringSlotQuota existingQuota = recurringSlotQuotas
-                .findByPractice_UsernameAndIdempotencyKey(username, command.idempotencyKey())
+                .findByPractice_IdAndIdempotencyKey(practiceId, command.idempotencyKey())
                 .orElse(null);
         if (existingQuota != null) {
             return recurringQuotaReceipt(existingQuota, true);
@@ -507,7 +500,7 @@ public class PortalWorkflowService {
         List<RecurringCandidate> candidates = validatedRecurringCandidates(command);
         Map<LocalDateTime, RecurringSlotConflictDecision> decisionsByStart =
                 recurringConflictDecisions(conflictDecisions, candidates);
-        RecurringConflictSources sources = recurringConflictSources(username, command, true);
+        RecurringConflictSources sources = recurringConflictSources(practiceId, command, true);
 
         List<RecurringCandidate> candidatesToGenerate = new ArrayList<>();
         Set<AppointmentSlot> slotsToCancel = new LinkedHashSet<>();
@@ -590,7 +583,7 @@ public class PortalWorkflowService {
     @PreAuthorize("hasRole('PRACTICE')")
     @Transactional(readOnly = true)
     public List<PortalViews.RecurringSlotQuotaView> recurringSlotQuotas() {
-        return recurringSlotQuotas.findByPractice_UsernameOrderByCreatedAtDesc(currentActor.username()).stream()
+        return recurringSlotQuotas.findByPractice_IdOrderByCreatedAtDesc(practiceAccess.requirePracticeId()).stream()
                 .map(this::toRecurringSlotQuotaView)
                 .toList();
     }
@@ -598,9 +591,9 @@ public class PortalWorkflowService {
     @PreAuthorize("hasRole('PRACTICE')")
     @Transactional
     public DeactivateRecurringSlotQuotaResult deactivateRecurringSlotQuota(UUID quotaId) {
-        String username = currentActor.username();
+        UUID practiceId = practiceAccess.requirePracticeId();
         RecurringSlotQuota quota = recurringSlotQuotas
-                .findByIdAndPracticeUsernameForUpdate(quotaId, username)
+                .findByIdAndPracticeIdForUpdate(quotaId, practiceId)
                 .orElseThrow(() -> new PortalException(
                         "Das Regelkontingent wurde nicht gefunden oder gehört zu einer anderen Praxis."));
         if (quota.getStatus() == RecurringSlotQuotaStatus.CANCELLED) {
@@ -633,8 +626,7 @@ public class PortalWorkflowService {
     @PreAuthorize("hasRole('PRACTICE')")
     @Transactional
     public UUID createSlot(SlotCommand command) {
-        Practice practice = practices.findByUsernameForUpdate(currentActor.username())
-                .orElseThrow(() -> new PortalException("Für dieses Demokonto fehlt die Praxis."));
+        Practice practice = findPracticeForUpdate(practiceAccess.requirePracticeId());
         if (!command.startsAt().isAfter(LocalDateTime.now(clock))) {
             throw new PortalException("Ein freier Termin muss in der Zukunft liegen.");
         }
@@ -658,7 +650,7 @@ public class PortalWorkflowService {
     @PreAuthorize("hasRole('PRACTICE')")
     @Transactional(readOnly = true)
     public List<PortalViews.PracticeSlotView> practiceSlots() {
-        return slots.findByPractice_UsernameOrderByStartAtDesc(currentActor.username()).stream()
+        return slots.findByPractice_IdOrderByStartAtDesc(practiceAccess.requirePracticeId()).stream()
                 .map(this::toPracticeSlotView).toList();
     }
 
@@ -666,7 +658,7 @@ public class PortalWorkflowService {
     @Transactional(readOnly = true)
     public PortalViews.PracticeDemandView ownPracticeDemand() {
         List<AppointmentSlot> availableSlots = slots
-                .findByPractice_UsernameOrderByStartAtDesc(currentActor.username()).stream()
+                .findByPractice_IdOrderByStartAtDesc(practiceAccess.requirePracticeId()).stream()
                 .filter(slot -> slot.getStatus() == SlotStatus.AVAILABLE)
                 .toList();
         if (availableSlots.isEmpty()) {
@@ -684,7 +676,7 @@ public class PortalWorkflowService {
     @PreAuthorize("hasRole('PRACTICE')")
     @Transactional(readOnly = true)
     public List<PortalViews.PracticeMatchView> matchingRequests(UUID slotId) {
-        AppointmentSlot slot = slots.findByIdAndPractice_Username(slotId, currentActor.username())
+        AppointmentSlot slot = slots.findByIdAndPractice_Id(slotId, practiceAccess.requirePracticeId())
                 .orElseThrow(() -> new PortalException("Der Termin wurde nicht gefunden oder gehört zu einer anderen Praxis."));
         if (slot.getStatus() != SlotStatus.AVAILABLE) {
             return List.of();
@@ -696,10 +688,10 @@ public class PortalWorkflowService {
     @PreAuthorize("hasRole('PRACTICE')")
     @Transactional
     public UUID offerSlot(UUID slotId, UUID requestId) {
-        String username = currentActor.username();
+        UUID practiceId = practiceAccess.requirePracticeId();
         AppointmentSlot slot = slots.findByIdForUpdate(slotId)
                 .orElseThrow(() -> new PortalException("Der Termin wurde nicht gefunden."));
-        if (!slot.getPractice().getUsername().equals(username)) {
+        if (!slot.getPractice().getId().equals(practiceId)) {
             throw new PortalException("Dieser Termin gehört zu einer anderen Praxis.");
         }
         SearchRequest request = searchRequests.findByIdForUpdate(requestId)
@@ -720,10 +712,10 @@ public class PortalWorkflowService {
     @PreAuthorize("hasRole('PRACTICE')")
     @Transactional
     public void cancelBooking(UUID bookingId) {
-        String username = currentActor.username();
+        UUID practiceId = practiceAccess.requirePracticeId();
         Booking booking = bookings.findByIdForUpdate(bookingId)
                 .orElseThrow(() -> new PortalException("Die Buchung wurde nicht gefunden."));
-        if (!booking.getAppointmentSlot().getPractice().getUsername().equals(username)) {
+        if (!booking.getAppointmentSlot().getPractice().getId().equals(practiceId)) {
             throw new PortalException("Diese Buchung gehört zu einer anderen Praxis.");
         }
         if (booking.getStatus() == BookingStatus.CANCELLED_BY_PRACTICE) {
@@ -833,15 +825,19 @@ public class PortalWorkflowService {
     }
 
     private PracticeAppointment ownedPracticeAppointmentForUpdate(UUID appointmentId) {
-        String username = currentActor.username();
-        practices.findByUsernameForUpdate(username)
-                .orElseThrow(() -> new PortalException("Für dieses Demokonto fehlt die Praxis."));
+        UUID practiceId = practiceAccess.requirePracticeId();
+        findPracticeForUpdate(practiceId);
         PracticeAppointment appointment = practiceAppointments.findByIdForUpdate(appointmentId)
                 .orElseThrow(() -> new PortalException("Der Bestandstermin wurde nicht gefunden."));
-        if (!appointment.getPractice().getUsername().equals(username)) {
+        if (!appointment.getPractice().getId().equals(practiceId)) {
             throw new PortalException("Dieser Bestandstermin gehört zu einer anderen Praxis.");
         }
         return appointment;
+    }
+
+    private Practice findPracticeForUpdate(UUID practiceId) {
+        return practices.findByIdForUpdate(practiceId)
+                .orElseThrow(() -> new PortalException("Die Praxis wurde nicht gefunden."));
     }
 
     private void requireFuturePracticeAppointment(LocalDateTime startsAt) {
@@ -947,21 +943,21 @@ public class PortalWorkflowService {
                 practice.getId(), practice.getName(), Set.copyOf(practice.getTreatmentLanguages()));
     }
 
-    private PortalViews.PracticeResourcesView toPracticeResourcesView(String username) {
+    private PortalViews.PracticeResourcesView toPracticeResourcesView(UUID practiceId) {
         List<PortalViews.PracticeLocationView> locations = practiceLocations
-                .findByPractice_UsernameOrderByPrimaryLocationDescNameAsc(username).stream()
+                .findByPractice_IdOrderByPrimaryLocationDescNameAsc(practiceId).stream()
                 .map(location -> new PortalViews.PracticeLocationView(
                         location.getId(), location.getName(), location.getStreet(),
                         location.getPostalCode(), location.getCity(),
                         location.isPrimaryLocation(), location.isActive()))
                 .toList();
         List<PortalViews.PracticeDoctorView> doctors = practiceDoctors
-                .findByPractice_UsernameOrderByDisplayNameAsc(username).stream()
+                .findByPractice_IdOrderByDisplayNameAsc(practiceId).stream()
                 .map(doctor -> new PortalViews.PracticeDoctorView(
                         doctor.getId(), doctor.getDisplayName(), doctor.isActive()))
                 .toList();
         List<PortalViews.PracticeRoomView> rooms = practiceRooms
-                .findByPractice_UsernameOrderByLocation_NameAscNameAsc(username).stream()
+                .findByPractice_IdOrderByLocation_NameAscNameAsc(practiceId).stream()
                 .map(room -> new PortalViews.PracticeRoomView(
                         room.getId(), room.getName(), room.getLocation().getId(),
                         room.getLocation().getName(), room.isActive()))
@@ -1049,8 +1045,7 @@ public class PortalWorkflowService {
 
     private SchedulingResources ensureDefaultResources(Practice practice) {
         PracticeLocation location = practiceLocations
-                .findByPractice_UsernameAndActiveTrueOrderByPrimaryLocationDescNameAsc(
-                        practice.getUsername()).stream()
+                .findByPractice_IdAndActiveTrueOrderByPrimaryLocationDescNameAsc(practice.getId()).stream()
                 .filter(PracticeLocation::isPrimaryLocation)
                 .findFirst()
                 .orElseGet(() -> practiceLocations.saveAndFlush(new PracticeLocation(
@@ -1063,8 +1058,7 @@ public class PortalWorkflowService {
                         practice.getLongitude(),
                         true)));
         PracticeDoctor doctor = practiceDoctors
-                .findByPractice_UsernameAndActiveTrueOrderByDisplayNameAsc(
-                        practice.getUsername()).stream()
+                .findByPractice_IdAndActiveTrueOrderByDisplayNameAsc(practice.getId()).stream()
                 .filter(candidate -> candidate.getDisplayName().equalsIgnoreCase("Praxis-Team"))
                 .findFirst()
                 .orElseGet(() -> practiceDoctors.saveAndFlush(
@@ -1084,16 +1078,16 @@ public class PortalWorkflowService {
             UUID doctorId,
             UUID roomId) {
         SchedulingResources defaults = ensureDefaultResources(practice);
-        String username = practice.getUsername();
+        UUID practiceId = practice.getId();
         PracticeRoom requestedRoom = roomId == null
                 ? null
-                : practiceRooms.findByIdAndPractice_Username(roomId, username)
+                : practiceRooms.findByIdAndPractice_Id(roomId, practiceId)
                 .filter(PracticeRoom::isActive)
                 .orElseThrow(() -> new PortalException(
                         "Der ausgewählte Raum wurde nicht gefunden oder ist nicht aktiv."));
         PracticeLocation location;
         if (locationId != null) {
-            location = practiceLocations.findByIdAndPractice_Username(locationId, username)
+            location = practiceLocations.findByIdAndPractice_Id(locationId, practiceId)
                     .filter(PracticeLocation::isActive)
                     .orElseThrow(() -> new PortalException(
                             "Der ausgewählte Standort wurde nicht gefunden oder ist nicht aktiv."));
@@ -1108,7 +1102,7 @@ public class PortalWorkflowService {
         }
         PracticeDoctor doctor = doctorId == null
                 ? defaults.doctor()
-                : practiceDoctors.findByIdAndPractice_Username(doctorId, username)
+                : practiceDoctors.findByIdAndPractice_Id(doctorId, practiceId)
                 .filter(PracticeDoctor::isActive)
                 .orElseThrow(() -> new PortalException(
                         "Der ausgewählte Arzt wurde nicht gefunden oder ist nicht aktiv."));
@@ -1154,8 +1148,8 @@ public class PortalWorkflowService {
         TimeRange requested = TimeRange.of(startsAt, durationMinutes);
         LocalDateTime queryFrom = startsAt.minusDays(1);
         LocalDateTime queryUntil = requested.endAt().plusDays(1);
-        boolean slotConflict = slots.findByPracticeUsernameAndStartAtRangeForUpdate(
-                        practice.getUsername(), queryFrom, queryUntil).stream()
+        boolean slotConflict = slots.findByPracticeIdAndStartAtRangeForUpdate(
+                        practice.getId(), queryFrom, queryUntil).stream()
                 .filter(slot -> slot.getStatus() != SlotStatus.CANCELLED)
                 .filter(slot -> ignoredSlotId == null || !ignoredSlotId.equals(slot.getId()))
                 .filter(slot -> schedulingResourcesConflict(
@@ -1163,8 +1157,7 @@ public class PortalWorkflowService {
                 .anyMatch(slot -> requested.overlaps(
                         TimeRange.of(slot.getStartAt(), slot.getDurationMinutes())));
         boolean appointmentConflict = practiceAppointments
-                .findByPracticeUsernameAndStartsAtRange(
-                        practice.getUsername(), queryFrom, queryUntil).stream()
+                .findByPracticeIdAndStartsAtRange(practice.getId(), queryFrom, queryUntil).stream()
                 .filter(appointment -> appointment.getStatus() == PracticeAppointmentStatus.SCHEDULED)
                 .filter(appointment -> ignoredAppointmentId == null
                         || !ignoredAppointmentId.equals(appointment.getId()))
@@ -1332,18 +1325,16 @@ public class PortalWorkflowService {
     }
 
     private RecurringConflictSources recurringConflictSources(
-            String username,
+            UUID practiceId,
             RecurringSlotQuotaCommand command,
             boolean forUpdate) {
         LocalDateTime queryFrom = command.validFrom().atStartOfDay().minusDays(1);
         LocalDateTime queryUntil = command.validUntil().plusDays(2).atStartOfDay();
         List<AppointmentSlot> existingSlots = forUpdate
-                ? slots.findByPracticeUsernameAndStartAtRangeForUpdate(
-                        username, queryFrom, queryUntil)
-                : slots.findByPracticeUsernameAndStartAtRange(
-                        username, queryFrom, queryUntil);
+                ? slots.findByPracticeIdAndStartAtRangeForUpdate(practiceId, queryFrom, queryUntil)
+                : slots.findByPracticeIdAndStartAtRange(practiceId, queryFrom, queryUntil);
         List<PracticeAppointment> existingAppointments = practiceAppointments
-                .findByPracticeUsernameAndStartsAtRange(username, queryFrom, queryUntil);
+                .findByPracticeIdAndStartsAtRange(practiceId, queryFrom, queryUntil);
         return new RecurringConflictSources(existingSlots, existingAppointments);
     }
 

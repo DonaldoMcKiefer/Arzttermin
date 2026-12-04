@@ -92,6 +92,7 @@ class PracticeViewTest {
     @Test
     @SuppressWarnings({"rawtypes", "unchecked"})
     void pvsCardLetsPracticeSelectAProviderAndRequestAdminActivation() {
+        when(pvsIntegrations.canRequestActivation()).thenReturn(true);
         PracticeView view = createView(List.of());
         Div pvsCard = component(view, Div.class, "pvs-integration-card");
 

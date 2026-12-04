@@ -20,7 +20,7 @@ import java.util.UUID;
 public interface PracticePvsIntegrationRepository extends JpaRepository<PracticePvsIntegration, UUID> {
 
     @EntityGraph(attributePaths = "practice")
-    Optional<PracticePvsIntegration> findByPractice_Username(String username);
+    Optional<PracticePvsIntegration> findByPractice_Id(UUID practiceId);
 
     boolean existsByPractice_Id(UUID practiceId);
 
@@ -34,9 +34,9 @@ public interface PracticePvsIntegrationRepository extends JpaRepository<Practice
             select integration
             from PracticePvsIntegration integration
             join fetch integration.practice
-            where integration.practice.username = :username
+            where integration.practice.id = :practiceId
             """)
-    Optional<PracticePvsIntegration> findByPractice_UsernameForUpdate(@Param("username") String username);
+    Optional<PracticePvsIntegration> findByPracticeIdForUpdate(@Param("practiceId") UUID practiceId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""

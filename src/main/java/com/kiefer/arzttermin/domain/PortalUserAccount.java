@@ -20,6 +20,7 @@ import java.util.UUID;
 public class PortalUserAccount {
 
     public static final String PATIENT_ROLE = "PATIENT";
+    public static final String PRACTICE_ROLE = "PRACTICE";
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
@@ -37,18 +38,21 @@ public class PortalUserAccount {
     @Column(name = "enabled", nullable = false)
     private boolean enabled;
 
-    @OneToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "patient_profile_id", nullable = false, unique = true)
+    @OneToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "patient_profile_id", unique = true)
     private PatientProfile patientProfile;
 
-    @Column(name = "privacy_accepted_at", nullable = false, updatable = false)
+    @Column(name = "privacy_accepted_at")
     private Instant privacyAcceptedAt;
 
-    @Column(name = "privacy_version", nullable = false, length = 40, updatable = false)
+    @Column(name = "privacy_version", length = 40)
     private String privacyVersion;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
+
+    @Column(name = "login_version", nullable = false)
+    private long loginVersion;
 
     protected PortalUserAccount() {
     }
@@ -70,6 +74,40 @@ public class PortalUserAccount {
         this.createdAt = Objects.requireNonNull(createdAt, "createdAt");
     }
 
+    public static PortalUserAccount invitedPracticeUser(String email, String unusablePasswordHash, Instant now) {
+        PortalUserAccount account = new PortalUserAccount();
+        account.username = requireText(email, "email");
+        account.passwordHash = requireText(unusablePasswordHash, "unusablePasswordHash");
+        account.role = PRACTICE_ROLE;
+        account.createdAt = Objects.requireNonNull(now, "now");
+        return account;
+    }
+
+    void activatePracticeUser(String encodedPassword, String privacyNoticeVersion, Instant now) {
+        replacePracticePassword(encodedPassword);
+        this.privacyVersion = requireText(privacyNoticeVersion, "privacyNoticeVersion");
+        this.privacyAcceptedAt = Objects.requireNonNull(now, "now");
+        this.enabled = true;
+    }
+
+    void disablePracticeUser() {
+        requirePracticeRole();
+        this.enabled = false;
+        this.loginVersion++;
+    }
+
+    public void replacePracticePassword(String encodedPassword) {
+        requirePracticeRole();
+        this.passwordHash = requireText(encodedPassword, "encodedPassword");
+        this.loginVersion++;
+    }
+
+    private void requirePracticeRole() {
+        if (!PRACTICE_ROLE.equals(role)) {
+            throw new IllegalStateException("Practice account required");
+        }
+    }
+
     public UUID getId() {
         return id;
     }
@@ -88,6 +126,10 @@ public class PortalUserAccount {
 
     public boolean isEnabled() {
         return enabled;
+    }
+
+    public long getLoginVersion() {
+        return loginVersion;
     }
 
     public PatientProfile getPatientProfile() {

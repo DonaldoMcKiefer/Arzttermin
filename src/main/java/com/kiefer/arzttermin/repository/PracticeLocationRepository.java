@@ -11,13 +11,13 @@ import java.util.UUID;
 public interface PracticeLocationRepository extends JpaRepository<PracticeLocation, UUID> {
 
     @EntityGraph(attributePaths = "practice")
-    List<PracticeLocation> findByPractice_UsernameOrderByPrimaryLocationDescNameAsc(String username);
+    List<PracticeLocation> findByPractice_IdOrderByPrimaryLocationDescNameAsc(UUID practiceId);
 
     @EntityGraph(attributePaths = "practice")
-    List<PracticeLocation> findByPractice_UsernameAndActiveTrueOrderByPrimaryLocationDescNameAsc(String username);
+    List<PracticeLocation> findByPractice_IdAndActiveTrueOrderByPrimaryLocationDescNameAsc(UUID practiceId);
 
     @EntityGraph(attributePaths = "practice")
-    Optional<PracticeLocation> findByIdAndPractice_Username(UUID id, String username);
+    Optional<PracticeLocation> findByIdAndPractice_Id(UUID id, UUID practiceId);
 
     Optional<PracticeLocation> findFirstByPractice_IdAndActiveTrueOrderByPrimaryLocationDescNameAsc(UUID practiceId);
 

@@ -158,9 +158,13 @@ public class LandingView extends Composite<Div> implements BeforeEnterObserver, 
                 benefit(I18n.t("landing.practice.demand")),
                 benefit(I18n.t("landing.practice.process")));
 
-        Anchor login = link("login", I18n.t("landing.practice.cta"));
-        login.addClassNames("landing-button", "landing-button-primary");
-        copy.add(benefits, login);
+        Anchor register = link(PracticeSignupView.ROUTE, I18n.t("onboarding.signup.heading"));
+        register.addClassNames("landing-button", "landing-button-primary");
+        Anchor login = link("login", I18n.t("signup.login.cta"));
+        login.addClassNames("landing-button", "landing-button-secondary");
+        Div actions = new Div(register, login);
+        actions.addClassName("landing-hero-actions");
+        copy.add(benefits, actions);
 
         Div signal = new Div();
         signal.addClassName("landing-demand-card");

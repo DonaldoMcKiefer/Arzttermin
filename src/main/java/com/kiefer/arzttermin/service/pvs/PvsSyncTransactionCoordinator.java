@@ -53,9 +53,9 @@ public class PvsSyncTransactionCoordinator {
     }
 
     @Transactional
-    public PreparedPvsSync prepareOwn(String practiceUsername, String actor) {
+    public PreparedPvsSync prepareOwn(UUID practiceId, String actor) {
         PracticePvsIntegration integration = integrations
-                .findByPractice_UsernameForUpdate(requireText(practiceUsername, "practiceUsername"))
+                .findByPracticeIdForUpdate(Objects.requireNonNull(practiceId, "practiceId"))
                 .orElseThrow(() -> new PortalException(
                         "Für diese Praxis wurde noch keine PVS-Schnittstelle beantragt."));
         return prepare(integration, actor);

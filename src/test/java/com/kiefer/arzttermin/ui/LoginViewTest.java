@@ -41,7 +41,7 @@ class LoginViewTest {
     }
 
     @Test
-    void loginPageOffersPatientRegistration() {
+    void loginPageOffersPatientAndPracticeRegistration() {
         UI.setCurrent(new UI());
         LoginView view = new LoginView();
 
@@ -49,7 +49,7 @@ class LoginViewTest {
                 .filter(Anchor.class::isInstance)
                 .map(Anchor.class::cast)
                 .map(Anchor::getHref))
-                .contains("registrieren");
+                .contains("registrieren", "praxis/registrieren");
     }
 
     private Stream<Component> descendants(Component component) {

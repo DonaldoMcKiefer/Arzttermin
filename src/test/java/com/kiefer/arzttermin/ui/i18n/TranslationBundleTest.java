@@ -15,7 +15,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class TranslationBundleTest {
 
-    private static final List<String> BUNDLES = List.of("common", "legal", "patient", "practice", "staff");
+    private static final List<String> BUNDLES = List.of(
+            "common", "legal", "patient", "practice", "practice_signup", "practice_team", "staff");
     private static final List<String> LANGUAGE_SUFFIXES = List.of("", "_en", "_tr", "_ar", "_uk", "_ru");
     private static final List<String> PUBLIC_EXPERIENCE_KEYS = List.of(
             "landing.title",
@@ -34,7 +35,10 @@ class TranslationBundleTest {
             "legal.links.accessibility",
             "legal.imprint.heading",
             "legal.privacy.heading",
-            "legal.accessibility.heading");
+            "legal.accessibility.heading",
+            "onboarding.signup.heading",
+            "onboarding.confirm.heading",
+            "onboarding.invite.heading");
     private static final List<String> BRANDED_TITLE_KEYS = List.of(
             "landing.title",
             "login.title",
@@ -44,7 +48,10 @@ class TranslationBundleTest {
             "staff.page.title",
             "legal.imprint.title",
             "legal.privacy.title",
-            "legal.accessibility.title");
+            "legal.accessibility.title",
+            "onboarding.signup.title",
+            "onboarding.confirm.title",
+            "onboarding.invite.title");
 
     @Test
     void everyTranslationBundleHasTheSameCompleteKeySet() throws IOException {

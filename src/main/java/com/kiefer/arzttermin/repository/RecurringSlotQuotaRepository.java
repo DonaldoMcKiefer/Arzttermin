@@ -15,7 +15,7 @@ import java.util.UUID;
 public interface RecurringSlotQuotaRepository extends JpaRepository<RecurringSlotQuota, UUID> {
 
     @EntityGraph(attributePaths = {"practice", "acceptedBillingTypes", "location", "doctor", "room"})
-    List<RecurringSlotQuota> findByPractice_UsernameOrderByCreatedAtDesc(String username);
+    List<RecurringSlotQuota> findByPractice_IdOrderByCreatedAtDesc(UUID practiceId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select quota from RecurringSlotQuota quota where quota.id = :id")
@@ -26,14 +26,14 @@ public interface RecurringSlotQuotaRepository extends JpaRepository<RecurringSlo
             select quota
             from RecurringSlotQuota quota
             where quota.id = :id
-              and quota.practice.username = :username
+              and quota.practice.id = :practiceId
             """)
-    Optional<RecurringSlotQuota> findByIdAndPracticeUsernameForUpdate(
+    Optional<RecurringSlotQuota> findByIdAndPracticeIdForUpdate(
             @Param("id") UUID id,
-            @Param("username") String username);
+            @Param("practiceId") UUID practiceId);
 
     @EntityGraph(attributePaths = {"practice", "acceptedBillingTypes", "location", "doctor", "room"})
-    Optional<RecurringSlotQuota> findByPractice_UsernameAndIdempotencyKey(
-            String username,
+    Optional<RecurringSlotQuota> findByPractice_IdAndIdempotencyKey(
+            UUID practiceId,
             UUID idempotencyKey);
 }

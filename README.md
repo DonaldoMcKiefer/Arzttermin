@@ -16,7 +16,18 @@ docker compose up -d
 ./mvnw spring-boot:run
 ```
 
-Danach ist die Anwendung unter [http://localhost:8080](http://localhost:8080) erreichbar.
+Danach ist die Anwendung unter [http://localhost:8080](http://localhost:8080) erreichbar. Spring verwendet standardmäßig das Profil `local` mit PostgreSQL auf `127.0.0.1:5433`, der Datenbank `arzttermin` und den lokalen Docker-Zugangsdaten aus `compose.yaml`. Für eine andere lokale Datenbank lassen sich `DB_URL`, `DB_USER` und `DB_PASSWORD` überschreiben. Flyway aktualisiert das Schema beim App-Start.
+
+## Produktionskonfiguration
+
+Das Maven-Profil `production` baut die Vaadin-Anwendung. Das Spring-Profil `prod` lädt beim Start die Produktionskonfiguration.
+
+```bash
+./mvnw -Pproduction -DskipTests package
+SPRING_PROFILES_ACTIVE=prod java -jar target/arzttermin-0.0.1-SNAPSHOT.jar
+```
+
+Vor dem Start `DB_URL` (JDBC-URL), `DB_USER`, `DB_PASSWORD`, `PRACTICE_LINK_BASE_URL` (öffentliche HTTPS-Adresse), `PRACTICE_MAIL_FROM` und `MAIL_HOST` über die Laufzeitumgebung setzen. SMTP verwendet standardmäßig Port 587, Authentifizierung und verpflichtendes STARTTLS. Zugangsdaten kommen über `MAIL_USERNAME` und `MAIL_PASSWORD`. Demodaten und Demo-Logins sind im Profil `prod` standardmäßig deaktiviert.
 
 ## Patienten-Self-Signup
 
@@ -25,6 +36,24 @@ Neue Patient:innen finden die Registrierung als primäre Aktion im sticky Header
 Bei der Registrierung werden Anzeigename, E-Mail-Adresse, PLZ, Ort und ein eigenes Passwort erfasst. Account und Patientenprofil entstehen atomar in einer Transaktion. Die E-Mail-Adresse wird normalisiert und eindeutig gespeichert, das Passwort ausschließlich als BCrypt-Hash. Neue Konten erhalten fest die Rolle `PATIENT`; die bestätigte Kenntnisnahme der verlinkten Datenschutzerklärung wird mit Zeitpunkt und Version protokolliert. Nach erfolgreicher Registrierung führt der Flow zurück zum Login und übernimmt die E-Mail-Adresse innerhalb der bestehenden Session, ohne sie in der URL zu veröffentlichen.
 
 Für den Pilot ist das Konto sofort nutzbar. Vor einer öffentlichen Liveschaltung sollten zusätzlich E-Mail-Verifikation, Passwort-zurücksetzen, Rate Limiting und gegebenenfalls Bot-Schutz ergänzt werden.
+
+## Praxisregistrierung und Einladungen
+
+Für einen lokalen Durchlauf mit synthetischen Adressen:
+
+```bash
+docker compose --profile practice-signup up -d
+./mvnw spring-boot:run
+```
+
+1. Unter [Praxis registrieren](http://localhost:8080/praxis/registrieren) eine Testpraxis und eine E-Mail-Adresse wie `praxisleitung@example.test` angeben. Die Bestätigungsmail liegt in [Mailpit](http://localhost:8025).
+2. Als Portalteam anmelden und im Menü **Praxisfreigaben** öffnen. Im echten Betrieb bestätigt das Portalteam den Rückruf über eine unabhängig ermittelte Praxisnummer und die Berechtigung der Ansprechperson. Im lokalen Test genügen synthetische Angaben.
+3. Den Aktivierungslink aus der nächsten Mail öffnen, ein Passwort setzen und mit der Praxis-E-Mail anmelden. Im Bereich **Praxis** Behandlungssprachen wählen und den ersten freien Termin manuell freigeben.
+4. Unter **Praxisteam** eine weitere E-Mail-Adresse einladen. Das Teammitglied aktiviert sein eigenes Konto per Einmal-Link aus Mailpit. Beide Konten gehören zur selben Praxis. Der Praxisadmin kann Einladungen erneut senden oder zurückziehen und den Zugriff eines Teammitglieds entziehen. Unter **Passwort ändern** können angemeldete Teammitglieder ihr eigenes Passwort ändern.
+
+Ein Praxiskonto gehört im Pilot zu genau einer Praxis. Für zusätzliche Mitarbeiterkonten jeweils eine eigene E-Mail-Adresse verwenden.
+
+Die Mailpit-Ports sind auf den lokalen Rechner beschränkt. Für echten Mailversand das Profil `prod` verwenden. Abweichende SMTP-Einstellungen lassen sich über `MAIL_PORT`, `MAIL_SMTP_AUTH`, `MAIL_SMTP_STARTTLS_ENABLE` und `MAIL_SMTP_STARTTLS_REQUIRED` setzen. Für echte Anträge ein Portalkonto über `PORTAL_REVIEWER_EMAIL` und `PORTAL_REVIEWER_PASSWORD_HASH` (BCrypt) konfigurieren.
 
 ## Rechtsseiten und Betreiberangaben
 

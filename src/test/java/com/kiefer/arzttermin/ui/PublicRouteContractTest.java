@@ -44,6 +44,13 @@ class PublicRouteContractTest {
     }
 
     @Test
+    void practiceOnboardingLinksAreAvailableWithoutAuthentication() {
+        assertAnonymousStandaloneRoute(PracticeSignupView.class, "praxis/registrieren");
+        assertAnonymousStandaloneRoute(PracticeEmailConfirmationView.class, "praxis/email-bestaetigen");
+        assertAnonymousStandaloneRoute(PracticeInvitationView.class, "praxis/einladung");
+    }
+
+    @Test
     void authenticatedOverviewKeepsTheApplicationLayout() {
         Route route = HomeView.class.getAnnotation(Route.class);
 

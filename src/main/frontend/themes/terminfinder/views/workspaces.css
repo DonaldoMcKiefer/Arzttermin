@@ -2,6 +2,64 @@
     gap: 1.25rem;
 }
 
+.practice-account-page h1 {
+    margin-block: 0;
+}
+
+.practice-account-list,
+.practice-password-form {
+    display: grid;
+    gap: 1rem;
+}
+
+.practice-account-row,
+.practice-account-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+}
+
+.practice-account-row {
+    justify-content: space-between;
+}
+
+.practice-account-row + .practice-account-row {
+    padding-block-start: 0.75rem;
+    border-block-start: 1px solid #dbe8e6;
+}
+
+.practice-account-member {
+    display: grid;
+    min-width: 0;
+    gap: 0.15rem;
+    overflow-wrap: anywhere;
+}
+
+.practice-account-identity {
+    font-weight: 650;
+}
+
+.practice-account-actions vaadin-email-field {
+    width: min(100%, 24rem);
+}
+
+.practice-password-form {
+    max-width: 32rem;
+    justify-items: stretch;
+}
+
+.practice-password-form > vaadin-button {
+    justify-self: start;
+}
+
+.practice-account-page [role="status"]:empty,
+.practice-password-form [role="alert"]:empty {
+    display: block;
+    height: 0;
+    margin-block-end: -1rem;
+}
+
 .staff-tab-content {
     display: flex;
     flex-direction: column;

@@ -64,7 +64,7 @@ public class LoginView extends Composite<Div> implements BeforeEnterObserver, Ha
         configureLoginForm();
         configureRegistrationSuccess();
         signInCard.add(title, subtitle, registrationSuccess, loginForm,
-                createSignupPrompt(), createAccountList());
+                createSignupPrompt(), createPracticeSignupPrompt(), createAccountList());
 
         LegalLinks legalLinks = new LegalLinks();
         legalLinks.addClassName("public-page-legal-links");
@@ -118,6 +118,13 @@ public class LoginView extends Composite<Div> implements BeforeEnterObserver, Ha
         prompt.addClassName("login-signup-prompt");
         prompt.add(new Span(I18n.t("login.signup.prompt")),
                 new Anchor("registrieren", I18n.t("login.signup.cta")));
+        return prompt;
+    }
+
+    private Div createPracticeSignupPrompt() {
+        Anchor register = new Anchor(PracticeSignupView.ROUTE, I18n.t("onboarding.signup.heading"));
+        Div prompt = new Div(register);
+        prompt.addClassName("login-signup-prompt");
         return prompt;
     }
 

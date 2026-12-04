@@ -11,6 +11,7 @@ import com.kiefer.arzttermin.repository.PracticePvsIntegrationRepository;
 import com.kiefer.arzttermin.repository.PracticeRepository;
 import com.kiefer.arzttermin.service.CurrentActor;
 import com.kiefer.arzttermin.service.PortalException;
+import com.kiefer.arzttermin.service.PracticeAccess;
 import com.kiefer.arzttermin.service.pvs.dto.PvsIntegrationView;
 import com.kiefer.arzttermin.service.pvs.dto.PvsSyncReceipt;
 import org.junit.jupiter.api.BeforeEach;
@@ -51,6 +52,8 @@ class PvsIntegrationServiceTest {
     private PvsSyncTransactionCoordinator syncTransactions;
     @Mock
     private CurrentActor currentActor;
+    @Mock
+    private PracticeAccess practiceAccess;
 
     private PvsIntegrationProperties properties;
     private PvsIntegrationService service;
@@ -65,6 +68,7 @@ class PvsIntegrationServiceTest {
                 syncTransactions,
                 properties,
                 currentActor,
+                practiceAccess,
                 Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
@@ -74,8 +78,9 @@ class PvsIntegrationServiceTest {
         Practice practice = org.mockito.Mockito.mock(Practice.class);
         when(practice.getId()).thenReturn(practiceId);
         when(currentActor.username()).thenReturn("praxis.demo");
-        when(practices.findByUsernameForUpdate("praxis.demo")).thenReturn(Optional.of(practice));
-        when(integrations.findByPractice_UsernameForUpdate("praxis.demo"))
+        when(practiceAccess.requirePracticeConfigurationId()).thenReturn(practiceId);
+        when(practices.findByIdForUpdate(practiceId)).thenReturn(Optional.of(practice));
+        when(integrations.findByPracticeIdForUpdate(practiceId))
                 .thenReturn(Optional.empty());
         when(integrations.save(any(PracticePvsIntegration.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
@@ -94,9 +99,10 @@ class PvsIntegrationServiceTest {
 
     @Test
     void viewsKeepPersistedModeAfterGlobalFlagChanges() {
+        UUID practiceId = UUID.randomUUID();
         PracticePvsIntegration integration = org.mockito.Mockito.mock(PracticePvsIntegration.class);
-        when(currentActor.username()).thenReturn("praxis.demo");
-        when(integrations.findByPractice_Username("praxis.demo"))
+        when(practiceAccess.requirePracticeId()).thenReturn(practiceId);
+        when(integrations.findByPractice_Id(practiceId))
                 .thenReturn(Optional.of(integration));
         when(integration.getMode()).thenReturn(PvsIntegrationMode.SIMULATION);
         when(integration.getStatus()).thenReturn(PvsIntegrationStatus.ACTIVE);
@@ -121,8 +127,9 @@ class PvsIntegrationServiceTest {
                 "praxis.demo",
                 firstRequest);
         when(currentActor.username()).thenReturn("praxis.demo");
-        when(practices.findByUsernameForUpdate("praxis.demo")).thenReturn(Optional.of(practice));
-        when(integrations.findByPractice_UsernameForUpdate("praxis.demo"))
+        when(practiceAccess.requirePracticeConfigurationId()).thenReturn(practiceId);
+        when(practices.findByIdForUpdate(practiceId)).thenReturn(Optional.of(practice));
+        when(integrations.findByPracticeIdForUpdate(practiceId))
                 .thenReturn(Optional.of(integration));
 
         PvsIntegrationView result = service.requestActivation(PvsProvider.TOMEDO_PRO);
@@ -155,7 +162,9 @@ class PvsIntegrationServiceTest {
         PvsConnector connector = org.mockito.Mockito.mock(PvsConnector.class);
         PvsSyncReceipt failed = receipt(PvsSyncRunStatus.FAILED);
         when(currentActor.username()).thenReturn("praxis.demo");
-        when(syncTransactions.prepareOwn("praxis.demo", "praxis.demo")).thenReturn(prepared);
+        UUID practiceId = prepared.request().practiceId();
+        when(practiceAccess.requirePracticeId()).thenReturn(practiceId);
+        when(syncTransactions.prepareOwn(practiceId, "praxis.demo")).thenReturn(prepared);
         when(connectors.require(prepared.request().provider(), prepared.request().mode()))
                 .thenReturn(connector);
         when(connector.synchronize(prepared.request()))

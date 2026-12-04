@@ -1,6 +1,7 @@
 package com.kiefer.arzttermin.ui;
 
 import com.kiefer.arzttermin.repository.PatientProfileRepository;
+import com.kiefer.arzttermin.service.PracticeOnboardingService;
 import com.kiefer.arzttermin.ui.component.LegalLinks;
 import com.kiefer.arzttermin.ui.i18n.I18n;
 import com.kiefer.arzttermin.ui.i18n.LanguageSelector;
@@ -28,12 +29,15 @@ public class MainLayout extends AppLayout {
 
     private final AuthenticationContext authenticationContext;
     private final PatientProfileRepository patientProfiles;
+    private final PracticeOnboardingService practiceOnboarding;
 
     public MainLayout(
             AuthenticationContext authenticationContext,
-            PatientProfileRepository patientProfiles) {
+            PatientProfileRepository patientProfiles,
+            PracticeOnboardingService practiceOnboarding) {
         this.authenticationContext = authenticationContext;
         this.patientProfiles = patientProfiles;
+        this.practiceOnboarding = practiceOnboarding;
         addClassName("main-layout");
         setPrimarySection(Section.DRAWER);
         addToNavbar(createHeader());
@@ -92,9 +96,16 @@ public class MainLayout extends AppLayout {
         }
         if (hasRole(authorities, "PRACTICE")) {
             navigation.add(navLink(I18n.t("nav.practice"), "practice", VaadinIcon.CALENDAR));
+            if (practiceOnboarding.canManageEmployees()) {
+                navigation.add(navLink(I18n.t("practice.team.title"), "practice/team", VaadinIcon.USERS));
+            }
+            if (practiceOnboarding.canChangeOwnPassword()) {
+                navigation.add(navLink(I18n.t("practice.password.title"), "konto/passwort", VaadinIcon.LOCK));
+            }
         }
         if (hasRole(authorities, "STAFF")) {
             navigation.add(navLink(I18n.t("nav.staff"), "staff", VaadinIcon.USERS));
+            navigation.add(navLink(I18n.t("practice.review.title"), "staff/praxisfreigaben", VaadinIcon.CHECK_CIRCLE));
         }
 
         Div pilotNotice = new Div(I18n.t("nav.privacy"));

@@ -116,7 +116,7 @@ public class DemoDataInitializer implements ApplicationRunner {
             Practice practice = ensurePractice(seed);
             DemoResources resources = ensureResources(practice);
             List<AppointmentSlot> existingSlots = new ArrayList<>(appointmentSlots
-                    .findByPractice_UsernameOrderByStartAtDesc(practice.getUsername()));
+                    .findByPractice_IdOrderByStartAtDesc(practice.getId()));
             assignResourcesToLegacyDemoSlots(existingSlots, resources);
             for (SlotSeed slot : seed.slots()) {
                 LocalDate slotDay = tomorrow.plusDays(slot.firstDayOffset());
@@ -162,8 +162,7 @@ public class DemoDataInitializer implements ApplicationRunner {
             return null;
         }
         PracticeLocation location = practiceLocations
-                .findByPractice_UsernameAndActiveTrueOrderByPrimaryLocationDescNameAsc(
-                        practice.getUsername()).stream()
+                .findByPractice_IdAndActiveTrueOrderByPrimaryLocationDescNameAsc(practice.getId()).stream()
                 .filter(PracticeLocation::isPrimaryLocation)
                 .findFirst()
                 .orElseGet(() -> practiceLocations.saveAndFlush(new PracticeLocation(
@@ -176,8 +175,7 @@ public class DemoDataInitializer implements ApplicationRunner {
                         practice.getLongitude(),
                         true)));
         PracticeDoctor doctor = practiceDoctors
-                .findByPractice_UsernameAndActiveTrueOrderByDisplayNameAsc(
-                        practice.getUsername()).stream()
+                .findByPractice_IdAndActiveTrueOrderByDisplayNameAsc(practice.getId()).stream()
                 .filter(candidate -> candidate.getDisplayName().equalsIgnoreCase("Praxis-Team"))
                 .findFirst()
                 .orElseGet(() -> practiceDoctors.saveAndFlush(

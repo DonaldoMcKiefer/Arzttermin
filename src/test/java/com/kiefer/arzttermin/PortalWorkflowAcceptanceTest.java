@@ -49,6 +49,7 @@ import com.kiefer.arzttermin.service.PatientRegistrationService;
 import com.kiefer.arzttermin.service.PortalWorkflowService;
 import com.kiefer.arzttermin.service.PortalException;
 import com.kiefer.arzttermin.service.SessionAuditService;
+import com.kiefer.arzttermin.service.SlotCsvParser;
 import com.kiefer.arzttermin.service.pvs.PvsIntegrationService;
 import com.kiefer.arzttermin.service.pvs.PvsIntegrationProperties;
 import com.kiefer.arzttermin.service.pvs.dto.PvsIntegrationAdminView;
@@ -73,6 +74,7 @@ import com.kiefer.arzttermin.service.dto.ReleaseAppointmentCommand;
 import com.kiefer.arzttermin.service.dto.SearchRequestCommand;
 import com.kiefer.arzttermin.service.dto.SessionAuditView;
 import com.kiefer.arzttermin.service.dto.SlotCommand;
+import com.kiefer.arzttermin.service.dto.SlotCsvImport;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -97,6 +99,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.lang.reflect.RecordComponent;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.DayOfWeek;
 import java.time.Duration;
@@ -140,6 +143,9 @@ class PortalWorkflowAcceptanceTest {
 
     @Autowired
     private PortalWorkflowService workflow;
+
+    @Autowired
+    private SlotCsvParser slotCsvParser;
 
     @Autowired
     private OfferExpiryService offerExpiryService;
@@ -2015,6 +2021,83 @@ class PortalWorkflowAcceptanceTest {
     }
 
     @Test
+    void csvPreviewDoesNotPublishAndReleaseRechecksNewSchedulingConflicts() {
+        savePractice();
+        PortalViews.PracticeResourcesView resources = asPractice(workflow::ownPracticeResources);
+        UUID locationId = resources.locations().getFirst().id();
+        UUID doctorId = resources.doctors().getFirst().id();
+        UUID roomId = resources.rooms().getFirst().id();
+        LocalDateTime start = tomorrowAtTenThirty();
+        asPractice(() -> workflow.createPracticeAppointment(
+                resourceAppointmentCommand("CSV-STOCK", start.plusHours(1), locationId, doctorId, roomId)));
+
+        List<SlotCsvImport.InputRow> rows = parseSlotCsv(resources,
+                csvRow(start, "20"), csvRow(start, "20"), csvRow(start.plusMinutes(5), "20"),
+                csvRow(start.plusMinutes(30), "ungültig"), csvRow(start.plusHours(1), "20"),
+                csvRow(start.plusHours(2), "20"));
+        List<SlotCsvImport.RowResult> preview = asPractice(() -> workflow.previewSlotCsv(rows));
+        assertThat(preview).extracting(SlotCsvImport.RowResult::status).containsExactly(
+                SlotCsvImport.Status.READY, SlotCsvImport.Status.DUPLICATE, SlotCsvImport.Status.CONFLICT,
+                SlotCsvImport.Status.INVALID, SlotCsvImport.Status.CONFLICT, SlotCsvImport.Status.READY);
+        assertThat(preview.get(3).issue()).isEqualTo(SlotCsvImport.Issue.INVALID_DURATION);
+        assertThat(slots.count()).isZero();
+
+        asPractice(() -> workflow.createSlot(new SlotCommand(
+                Specialty.DERMATOLOGY, AppointmentType.SKIN_CANCER_SCREENING, start.plusHours(2).plusMinutes(5),
+                20, Set.of(BillingType.STATUTORY), true, "", locationId, doctorId, roomId)));
+        List<SlotCsvImport.InputRow> confirmed = preview.stream()
+                .filter(row -> row.status() == SlotCsvImport.Status.READY)
+                .map(SlotCsvImport.RowResult::input).toList();
+        assertThat(asPractice(() -> workflow.releaseSlotCsv(confirmed)))
+                .extracting(SlotCsvImport.RowResult::status)
+                .containsExactly(SlotCsvImport.Status.RELEASED, SlotCsvImport.Status.CONFLICT);
+        assertThat(slots.count()).isEqualTo(2);
+        UUID importedSlotId = asPractice(workflow::practiceSlots).stream()
+                .filter(slot -> slot.startsAt().equals(start)).findFirst().orElseThrow().id();
+        assertThat(calendarGateway.findBySlotId(importedSlotId)).isPresent();
+        assertThat(asPractice(() -> workflow.previewSlotCsv(rows)).getFirst().status())
+                .isEqualTo(SlotCsvImport.Status.DUPLICATE);
+
+        AppointmentSlot importedSlot = slots.findById(importedSlotId).orElseThrow();
+        importedSlot.cancel();
+        slots.saveAndFlush(importedSlot);
+        assertThat(asPractice(() -> workflow.releaseSlotCsv(List.of(rows.getFirst()))))
+                .extracting(SlotCsvImport.RowResult::status).containsExactly(SlotCsvImport.Status.DUPLICATE);
+        assertThat(slots.count()).isEqualTo(2);
+    }
+
+    @Test
+    void csvReleaseProtectsPracticeOwnershipAndDeduplicatesAcrossConcurrentConfirms() throws Exception {
+        savePractice();
+        savePractice(FOREIGN_PRACTICE, "Andere Praxis", "10999");
+        PortalViews.PracticeResourcesView resources = asPractice(workflow::ownPracticeResources);
+        List<SlotCsvImport.InputRow> rows = parseSlotCsv(resources, csvRow(tomorrowAtTenThirty(), "20"));
+        assertThatThrownBy(() -> asPatient(ANNA, () -> workflow.releaseSlotCsv(rows)))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThat(runAs(FOREIGN_PRACTICE, "PRACTICE", () -> workflow.previewSlotCsv(rows)).getFirst().issue())
+                .isEqualTo(SlotCsvImport.Issue.INVALID_RESOURCES);
+        assertThat(runAs(FOREIGN_PRACTICE, "PRACTICE", () -> workflow.releaseSlotCsv(rows)))
+                .extracting(SlotCsvImport.RowResult::status).containsExactly(SlotCsvImport.Status.INVALID);
+        assertThat(slots.count()).isZero();
+
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            Future<SlotCsvImport.Status> first = executor.submit(() -> releaseCsvWhenReady(rows, ready, start));
+            Future<SlotCsvImport.Status> second = executor.submit(() -> releaseCsvWhenReady(rows, ready, start));
+            try {
+                assertThat(ready.await(10, TimeUnit.SECONDS)).isTrue();
+            } finally {
+                start.countDown();
+            }
+            assertThat(List.of(first.get(15, TimeUnit.SECONDS), second.get(15, TimeUnit.SECONDS)))
+                    .containsExactlyInAnyOrder(SlotCsvImport.Status.RELEASED, SlotCsvImport.Status.DUPLICATE);
+        }
+        assertThat(slots.count()).isOne();
+        assertThat(runAs(FOREIGN_PRACTICE, "PRACTICE", workflow::practiceSlots)).isEmpty();
+    }
+
+    @Test
     void twoConcurrentAcceptsReturnSameBookingAndCreateOneBookingAndFee() throws Exception {
         Scenario scenario = statutoryScenario();
         UUID offerId = asPractice(
@@ -2278,6 +2361,29 @@ class PortalWorkflowAcceptanceTest {
             throw new AssertionError("The concurrent acceptance start signal was not received");
         }
         return asPatient(BEN, () -> workflow.acceptOffer(offerId));
+    }
+
+    private List<SlotCsvImport.InputRow> parseSlotCsv(
+            PortalViews.PracticeResourcesView resources, String... dataRows) {
+        String header = "Start;Dauer_Minuten;Fachrichtung;Terminart;Abrechnungsarten;Neupatienten";
+        byte[] file = (header + "\n" + String.join("\n", dataRows)).getBytes(StandardCharsets.UTF_8);
+        return slotCsvParser.parse(file, resources.locations().getFirst().id(),
+                resources.doctors().getFirst().id(), resources.rooms().getFirst().id());
+    }
+
+    private String csvRow(LocalDateTime start, String duration) {
+        return start.toString().replace('T', ' ') + ";" + duration
+                + ";DERMATOLOGY;SKIN_CANCER_SCREENING;STATUTORY;Ja";
+    }
+
+    private SlotCsvImport.Status releaseCsvWhenReady(List<SlotCsvImport.InputRow> rows,
+                                                    CountDownLatch ready, CountDownLatch start)
+            throws InterruptedException {
+        ready.countDown();
+        if (!start.await(10, TimeUnit.SECONDS)) {
+            throw new AssertionError("The concurrent CSV release start signal was not received");
+        }
+        return asPractice(() -> workflow.releaseSlotCsv(rows)).getFirst().status();
     }
 
     private Scenario statutoryScenario() {

@@ -115,6 +115,15 @@ Ein Zeitraum ist inklusive Start- und Enddatum und auf maximal 90 Kalendertage b
 
 Bestandstermine und freigegebene Portal-Termine bleiben fachlich getrennt. Es werden keine medizinischen Notizen gespeichert, und die lokale Demo synchronisiert weiterhin keine echte Praxissoftware.
 
+### Freie Termine aus einer CSV freigeben
+
+1. Als Praxis anmelden und im Bereich **Freigegebene Termine** den **CSV-Import** öffnen.
+2. Die Excel-kompatible CSV-Vorlage herunterladen, eigene freie Termine ab der zweiten Zeile eintragen und die Datei in Excel als **CSV UTF-8** speichern.
+3. Standort, Arzt und Raum für diese Datei auswählen und die CSV hochladen. Die Vorschau kennzeichnet gültige Zeilen, Duplikate, Terminkonflikte und Eingabefehler.
+4. **Gültige Termine freigeben** wählen. Das Portal prüft die Zeilen erneut und zeigt, welche tatsächlich freigegeben wurden.
+
+Die Vorlage enthält `Start`, `Dauer_Minuten`, `Fachrichtung`, `Terminart`, `Abrechnungsarten`, `Neupatienten` und optional `Behandlungskosten`. Startzeiten sind Berliner Ortszeit. Eine Beispielzeile mit zwei Abrechnungsarten lautet `2030-06-07 10:30;20;Dermatologie;Hautkrebs-Screening;Kassentermin|Privattermin;Ja;`. Der Import ist auf 200 Zeilen und 256 KiB pro Datei begrenzt und benötigt keine Patientendaten.
+
 ### Angebot und Buchung
 
 1. Als `praxis.haut` anmelden und die Praxisansicht öffnen.

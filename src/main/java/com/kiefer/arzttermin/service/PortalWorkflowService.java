@@ -24,10 +24,19 @@ import com.kiefer.arzttermin.service.dto.RecurringSlotQuotaReceipt;
 import com.kiefer.arzttermin.service.dto.ReleaseAppointmentCommand;
 import com.kiefer.arzttermin.service.dto.SearchRequestCommand;
 import com.kiefer.arzttermin.service.dto.SlotCommand;
+import com.kiefer.arzttermin.service.dto.SlotCsvImport;
+import com.kiefer.arzttermin.service.dto.SlotCsvImport.InputRow;
+import com.kiefer.arzttermin.service.dto.SlotCsvImport.Issue;
+import com.kiefer.arzttermin.service.dto.SlotCsvImport.RowResult;
+import com.kiefer.arzttermin.service.dto.SlotCsvImport.Status;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.*;
 import java.time.temporal.ChronoUnit;
@@ -36,10 +45,12 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Currency;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -47,6 +58,7 @@ import java.util.stream.Collectors;
 @Service
 public class PortalWorkflowService {
 
+    private static final Logger LOG = LoggerFactory.getLogger(PortalWorkflowService.class);
     private static final Currency EUR = Currency.getInstance("EUR");
 
     private final CurrentActor currentActor;
@@ -463,7 +475,7 @@ public class PortalWorkflowService {
             return new RecurringSlotQuotaPreview(candidates.size(), List.of());
         }
 
-        RecurringConflictSources sources = recurringConflictSources(practiceId, command, false);
+        SchedulingConflictSources sources = recurringConflictSources(practiceId, command, false);
         List<RecurringSlotConflictView> conflicts = candidates.stream()
                 .map(candidate -> recurringConflict(candidate, sources, resources))
                 .filter(conflict -> !conflict.isEmpty())
@@ -500,7 +512,7 @@ public class PortalWorkflowService {
         List<RecurringCandidate> candidates = validatedRecurringCandidates(command);
         Map<LocalDateTime, RecurringSlotConflictDecision> decisionsByStart =
                 recurringConflictDecisions(conflictDecisions, candidates);
-        RecurringConflictSources sources = recurringConflictSources(practiceId, command, true);
+        SchedulingConflictSources sources = recurringConflictSources(practiceId, command, true);
 
         List<RecurringCandidate> candidatesToGenerate = new ArrayList<>();
         Set<AppointmentSlot> slotsToCancel = new LinkedHashSet<>();
@@ -634,17 +646,186 @@ public class PortalWorkflowService {
                 practice, command.locationId(), command.doctorId(), command.roomId());
         assertNoSchedulingConflict(
                 practice, resources, command.startsAt(), command.durationMinutes(), null, null);
-        String treatmentCost = command.treatmentCostInformation().isBlank()
-                ? defaultTreatmentCostText(command.acceptedBillingTypes()) : command.treatmentCostInformation();
-        AppointmentSlot slot = slots.saveAndFlush(new AppointmentSlot(
+        AppointmentSlot slot = slots.saveAndFlush(newLocalSlot(practice, resources, command));
+        publishLocalSlot(slot);
+        return slot.getId();
+    }
+
+    @PreAuthorize("hasRole('PRACTICE')")
+    @Transactional(readOnly = true)
+    public List<RowResult> previewSlotCsv(List<InputRow> rows) {
+        return planSlotCsv(practiceAccess.requirePracticeId(), rows).stream()
+                .map(CsvSlotPlan::result)
+                .toList();
+    }
+
+    @PreAuthorize("hasRole('PRACTICE')")
+    @Transactional
+    public List<RowResult> releaseSlotCsv(List<InputRow> rows) {
+        // The same lock guards manual slot creation and other practice scheduling changes.
+        Practice practice = findPracticeForUpdate(practiceAccess.requirePracticeId());
+        List<CsvSlotPlan> plan = planSlotCsv(practice.getId(), rows);
+        List<AppointmentSlot> imported = new ArrayList<>();
+        List<RowResult> results = new ArrayList<>(plan.size());
+        for (CsvSlotPlan candidate : plan) {
+            if (candidate.result().status() == Status.READY) {
+                imported.add(slots.save(newLocalSlot(practice, candidate.resources(), candidate.command())));
+                results.add(new RowResult(candidate.result().input(), Status.RELEASED, null));
+            } else {
+                results.add(candidate.result());
+            }
+        }
+        publishImportedSlots(imported);
+        return List.copyOf(results);
+    }
+
+    private List<CsvSlotPlan> planSlotCsv(UUID practiceId, List<InputRow> rows) {
+        if (rows.size() > SlotCsvImport.MAX_ROWS) {
+            throw new IllegalArgumentException("CSV import exceeds the maximum row count");
+        }
+        Map<CsvResourceIds, Optional<SchedulingResources>> resourceSelections = new HashMap<>();
+        Map<LocalDate, SchedulingConflictSources> schedules = new HashMap<>();
+        Set<SlotCommand> seen = new HashSet<>();
+        List<CsvSlotPlan> ready = new ArrayList<>();
+        List<CsvSlotPlan> plan = new ArrayList<>(rows.size());
+        LocalDateTime now = LocalDateTime.now(clock);
+
+        for (InputRow input : rows) {
+            SlotCommand command = input.command();
+            Issue issue = input.issue() == null ? validateCsvSlot(command, now) : input.issue();
+            if (issue != null) {
+                plan.add(new CsvSlotPlan(input, Status.INVALID, issue));
+                continue;
+            }
+            CsvResourceIds ids = new CsvResourceIds(command.locationId(), command.doctorId(), command.roomId());
+            Optional<SchedulingResources> selection = resourceSelections.computeIfAbsent(
+                    ids, keys -> findCsvResources(practiceId, keys));
+            if (selection.isEmpty()) {
+                plan.add(new CsvSlotPlan(input, Status.INVALID, Issue.INVALID_RESOURCES));
+                continue;
+            }
+            SchedulingResources resources = selection.get();
+            SlotCommand normalized = new SlotCommand(
+                    command.specialty(), command.appointmentType(), command.startsAt().truncatedTo(ChronoUnit.MICROS),
+                    command.durationMinutes(), command.acceptedBillingTypes(), command.acceptsNewPatients(),
+                    slotTreatmentCost(command), command.locationId(), command.doctorId(), command.roomId());
+            SchedulingConflictSources existing = schedules.computeIfAbsent(normalized.startsAt().toLocalDate(),
+                    day -> schedulingConflictSources(practiceId, day.minusDays(1).atStartOfDay(),
+                            day.plusDays(2).atStartOfDay(), false));
+            if (!seen.add(normalized) || existing.slots().stream().anyMatch(slot -> sameCsvSlot(slot, normalized))) {
+                plan.add(new CsvSlotPlan(input, Status.DUPLICATE, null));
+                continue;
+            }
+            TimeRange requested = TimeRange.of(normalized.startsAt(), normalized.durationMinutes());
+            if (hasSchedulingConflict(resources, requested, existing, null, null)
+                    || ready.stream().anyMatch(candidate -> conflictsWithCsvSlot(resources, requested, candidate))) {
+                plan.add(new CsvSlotPlan(input, Status.CONFLICT, null));
+                continue;
+            }
+            CsvSlotPlan candidate = new CsvSlotPlan(new RowResult(input, Status.READY, null), normalized, resources);
+            plan.add(candidate);
+            ready.add(candidate);
+        }
+        return plan;
+    }
+
+    private Issue validateCsvSlot(SlotCommand command, LocalDateTime now) {
+        if (command == null || command.startsAt().getYear() > 9999) {
+            return Issue.INVALID_START;
+        }
+        if (!command.startsAt().isAfter(now)) {
+            return Issue.PAST_START;
+        }
+        if (!isUnambiguousBusinessTime(command.startsAt(), command.startsAt().plusMinutes(command.durationMinutes()))) {
+            return Issue.INVALID_LOCAL_TIME;
+        }
+        if (command.treatmentCostInformation().length() > 300
+                || command.treatmentCostInformation().indexOf('\0') >= 0) {
+            return Issue.INVALID_COST;
+        }
+        return null;
+    }
+
+    private Optional<SchedulingResources> findCsvResources(UUID practiceId, CsvResourceIds ids) {
+        // Unlike regular editing, the preview must never initialize or mutate resources.
+        if (ids.locationId() == null || ids.doctorId() == null || ids.roomId() == null) {
+            return Optional.empty();
+        }
+        return practiceLocations.findByIdAndPractice_Id(ids.locationId(), practiceId)
+                .filter(PracticeLocation::isActive)
+                .flatMap(location -> practiceDoctors.findByIdAndPractice_Id(ids.doctorId(), practiceId)
+                        .filter(PracticeDoctor::isActive)
+                        .flatMap(doctor -> practiceRooms.findByIdAndPractice_Id(ids.roomId(), practiceId)
+                                .filter(PracticeRoom::isActive)
+                                .filter(room -> room.getLocation().getId().equals(location.getId()))
+                                .map(room -> new SchedulingResources(location, doctor, room))));
+    }
+
+    private boolean sameCsvSlot(AppointmentSlot slot, SlotCommand command) {
+        return slot.getStartAt().equals(command.startsAt())
+                && slot.getDurationMinutes() == command.durationMinutes()
+                && Objects.equals(resourceId(slot.getLocation()), command.locationId())
+                && Objects.equals(resourceId(slot.getDoctor()), command.doctorId())
+                && Objects.equals(resourceId(slot.getRoom()), command.roomId())
+                && slot.getSpecialty() == command.specialty()
+                && slot.getAppointmentType() == command.appointmentType()
+                && slot.isAcceptsNewPatients() == command.acceptsNewPatients()
+                && slot.getTreatmentCostInformation().equals(command.treatmentCostInformation())
+                && slot.getAcceptedBillingTypes().equals(command.acceptedBillingTypes());
+    }
+
+    private boolean conflictsWithCsvSlot(
+            SchedulingResources resources, TimeRange requested, CsvSlotPlan candidate) {
+        SchedulingResources existing = candidate.resources();
+        return schedulingResourcesConflict(resources, existing.location(), existing.doctor(), existing.room())
+                && requested.overlaps(TimeRange.of(
+                        candidate.command().startsAt(), candidate.command().durationMinutes()));
+    }
+
+    private AppointmentSlot newLocalSlot(Practice practice, SchedulingResources resources, SlotCommand command) {
+        return new AppointmentSlot(
                 practice, resources.location(), resources.doctor(), resources.room(),
                 command.specialty(), command.appointmentType(), command.startsAt(),
                 command.durationMinutes(), command.acceptedBillingTypes(), command.acceptsNewPatients(),
-                CalendarSource.LOCAL_DEMO, "LOCAL-DEMO-" + UUID.randomUUID(), treatmentCost));
+                CalendarSource.LOCAL_DEMO, "LOCAL-DEMO-" + UUID.randomUUID(), slotTreatmentCost(command));
+    }
+
+    private String slotTreatmentCost(SlotCommand command) {
+        return command.treatmentCostInformation().isBlank()
+                ? defaultTreatmentCostText(command.acceptedBillingTypes()) : command.treatmentCostInformation();
+    }
+
+    private void publishLocalSlot(AppointmentSlot slot) {
         calendarGateway.publish(new PracticeCalendarGateway.PublishSlotCommand(
-                slot.getId(), practice.getId(), slot.getSpecialty(), slot.getAppointmentType(),
+                slot.getId(), slot.getPractice().getId(), slot.getSpecialty(), slot.getAppointmentType(),
                 slot.getStartAt(), Duration.ofMinutes(slot.getDurationMinutes())));
-        return slot.getId();
+    }
+
+    private void publishImportedSlots(List<AppointmentSlot> imported) {
+        if (imported.isEmpty()) {
+            return;
+        }
+        // Detect database failures before touching the in-memory calendar, which has no database transaction.
+        slots.flush();
+        List<UUID> published = new ArrayList<>(imported.size());
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCompletion(int status) {
+                if (status == STATUS_ROLLED_BACK) {
+                    for (UUID slotId : published) {
+                        try {
+                            calendarGateway.cancel(slotId, "CSV-Freigabe zurückgerollt");
+                        } catch (RuntimeException exception) {
+                            LOG.warn("Konnte zurückgerollten CSV-Termin {} im Kalender nicht stornieren", slotId, exception);
+                        }
+                    }
+                }
+            }
+        });
+        for (AppointmentSlot slot : imported) {
+            publishLocalSlot(slot);
+            published.add(slot.getId());
+        }
     }
 
     @PreAuthorize("hasRole('PRACTICE')")
@@ -1148,16 +1329,27 @@ public class PortalWorkflowService {
         TimeRange requested = TimeRange.of(startsAt, durationMinutes);
         LocalDateTime queryFrom = startsAt.minusDays(1);
         LocalDateTime queryUntil = requested.endAt().plusDays(1);
-        boolean slotConflict = slots.findByPracticeIdAndStartAtRangeForUpdate(
-                        practice.getId(), queryFrom, queryUntil).stream()
+        SchedulingConflictSources existing = schedulingConflictSources(practice.getId(), queryFrom, queryUntil, true);
+        if (hasSchedulingConflict(resources, requested, existing, ignoredAppointmentId, ignoredSlotId)) {
+            throw new PortalException(
+                    "Der ausgewählte Arzt oder Raum ist in diesem Zeitraum bereits belegt.");
+        }
+    }
+
+    private boolean hasSchedulingConflict(
+            SchedulingResources resources,
+            TimeRange requested,
+            SchedulingConflictSources existing,
+            UUID ignoredAppointmentId,
+            UUID ignoredSlotId) {
+        return existing.slots().stream()
                 .filter(slot -> slot.getStatus() != SlotStatus.CANCELLED)
                 .filter(slot -> ignoredSlotId == null || !ignoredSlotId.equals(slot.getId()))
                 .filter(slot -> schedulingResourcesConflict(
                         resources, slot.getLocation(), slot.getDoctor(), slot.getRoom()))
                 .anyMatch(slot -> requested.overlaps(
-                        TimeRange.of(slot.getStartAt(), slot.getDurationMinutes())));
-        boolean appointmentConflict = practiceAppointments
-                .findByPracticeIdAndStartsAtRange(practice.getId(), queryFrom, queryUntil).stream()
+                        TimeRange.of(slot.getStartAt(), slot.getDurationMinutes())))
+                || existing.practiceAppointments().stream()
                 .filter(appointment -> appointment.getStatus() == PracticeAppointmentStatus.SCHEDULED)
                 .filter(appointment -> ignoredAppointmentId == null
                         || !ignoredAppointmentId.equals(appointment.getId()))
@@ -1168,10 +1360,6 @@ public class PortalWorkflowService {
                         appointment.getRoom()))
                 .anyMatch(appointment -> requested.overlaps(
                         TimeRange.of(appointment.getStartsAt(), appointment.getDurationMinutes())));
-        if (slotConflict || appointmentConflict) {
-            throw new PortalException(
-                    "Der ausgewählte Arzt oder Raum ist in diesem Zeitraum bereits belegt.");
-        }
     }
 
     private boolean schedulingResourcesConflict(
@@ -1324,23 +1512,31 @@ public class PortalWorkflowService {
         return Map.copyOf(byStart);
     }
 
-    private RecurringConflictSources recurringConflictSources(
+    private SchedulingConflictSources recurringConflictSources(
             UUID practiceId,
             RecurringSlotQuotaCommand command,
             boolean forUpdate) {
         LocalDateTime queryFrom = command.validFrom().atStartOfDay().minusDays(1);
         LocalDateTime queryUntil = command.validUntil().plusDays(2).atStartOfDay();
+        return schedulingConflictSources(practiceId, queryFrom, queryUntil, forUpdate);
+    }
+
+    private SchedulingConflictSources schedulingConflictSources(
+            UUID practiceId,
+            LocalDateTime queryFrom,
+            LocalDateTime queryUntil,
+            boolean forUpdate) {
         List<AppointmentSlot> existingSlots = forUpdate
                 ? slots.findByPracticeIdAndStartAtRangeForUpdate(practiceId, queryFrom, queryUntil)
                 : slots.findByPracticeIdAndStartAtRange(practiceId, queryFrom, queryUntil);
         List<PracticeAppointment> existingAppointments = practiceAppointments
                 .findByPracticeIdAndStartsAtRange(practiceId, queryFrom, queryUntil);
-        return new RecurringConflictSources(existingSlots, existingAppointments);
+        return new SchedulingConflictSources(existingSlots, existingAppointments);
     }
 
     private CandidateConflict recurringConflict(
             RecurringCandidate candidate,
-            RecurringConflictSources sources,
+            SchedulingConflictSources sources,
             SchedulingResources resources) {
         TimeRange candidateRange = new TimeRange(candidate.startAt(), candidate.endAt());
         List<ExistingRecurringConflict> conflicts = new ArrayList<>();
@@ -1432,13 +1628,17 @@ public class PortalWorkflowService {
     }
 
     private void validateUnambiguousBusinessTime(LocalDateTime startAt, LocalDateTime endAt) {
-        List<ZoneOffset> startOffsets = AppConfig.BUSINESS_TIME_ZONE.getRules().getValidOffsets(startAt);
-        List<ZoneOffset> endOffsets = AppConfig.BUSINESS_TIME_ZONE.getRules().getValidOffsets(endAt);
-        if (startOffsets.size() != 1 || endOffsets.size() != 1
-                || !startOffsets.getFirst().equals(endOffsets.getFirst())) {
+        if (!isUnambiguousBusinessTime(startAt, endAt)) {
             throw new PortalException(
                     "Das Regelkontingent berührt eine Zeitumstellung. Bitte wählen Sie eine andere Uhrzeit.");
         }
+    }
+
+    private boolean isUnambiguousBusinessTime(LocalDateTime startAt, LocalDateTime endAt) {
+        var rules = AppConfig.BUSINESS_TIME_ZONE.getRules();
+        List<ZoneOffset> startOffsets = rules.getValidOffsets(startAt);
+        List<ZoneOffset> endOffsets = rules.getValidOffsets(endAt);
+        return startOffsets.size() == 1 && endOffsets.size() == 1 && startOffsets.getFirst().equals(endOffsets.getFirst());
     }
 
     private record StaffDemandKey(
@@ -1457,6 +1657,15 @@ public class PortalWorkflowService {
         }
     }
 
+    private record CsvResourceIds(UUID locationId, UUID doctorId, UUID roomId) {
+    }
+
+    private record CsvSlotPlan(RowResult result, SlotCommand command, SchedulingResources resources) {
+        private CsvSlotPlan(InputRow input, Status status, Issue issue) {
+            this(new RowResult(input, status, issue), null, null);
+        }
+    }
+
     private record RecurringCandidate(int sequence, LocalDateTime startAt, LocalDateTime endAt) {
 
         private int durationMinutes() {
@@ -1464,11 +1673,11 @@ public class PortalWorkflowService {
         }
     }
 
-    private record RecurringConflictSources(
+    private record SchedulingConflictSources(
             List<AppointmentSlot> slots,
             List<PracticeAppointment> practiceAppointments) {
 
-        private RecurringConflictSources {
+        private SchedulingConflictSources {
             slots = List.copyOf(slots);
             practiceAppointments = List.copyOf(practiceAppointments);
         }

@@ -71,6 +71,15 @@ class PublicRouteContractTest {
                 .containsExactly("STAFF");
     }
 
+    @Test
+    void freeSlotCsvImportIsRestrictedToPractices() {
+        Route route = PracticeSlotCsvImportView.class.getAnnotation(Route.class);
+        assertThat(route.value()).isEqualTo("practice/slots/import");
+        assertThat(route.layout()).isEqualTo(MainLayout.class);
+        assertThat(PracticeSlotCsvImportView.class.getAnnotation(RolesAllowed.class).value())
+                .containsExactly("PRACTICE");
+    }
+
     private void assertAnonymousStandaloneRoute(Class<?> viewType, String expectedRoute) {
         Route route = viewType.getAnnotation(Route.class);
         assertThat(route).as("@Route on %s", viewType.getSimpleName()).isNotNull();

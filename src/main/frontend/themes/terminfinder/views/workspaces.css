@@ -177,6 +177,61 @@
     margin-top: 0;
 }
 
+.csv-import-heading h1 {
+    margin: 0.6rem 0;
+}
+
+.csv-import-heading p {
+    margin: 0;
+}
+
+.csv-import-preparation {
+    display: grid;
+    gap: 0.9rem;
+}
+
+.csv-import-preparation h2,
+.csv-import-preparation > p {
+    margin-block: 0;
+}
+
+.csv-import-resources {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+    gap: 0.75rem;
+}
+
+.csv-import-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.75rem 1rem;
+    margin-block-start: 1rem;
+}
+
+.csv-import-link {
+    align-self: flex-start;
+    justify-self: start;
+    border-radius: 0.25rem;
+    color: #075f5a;
+    font-weight: 680;
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+}
+
+.csv-import-link:focus-visible {
+    outline: 3px solid #08736d;
+    outline-offset: 3px;
+}
+
+.csv-import-preparation > vaadin-button {
+    justify-self: start;
+}
+
+.csv-import-preparation > [role="status"]:empty {
+    display: none;
+}
+
 .demand-cockpit > p {
     margin-bottom: 1rem;
 }

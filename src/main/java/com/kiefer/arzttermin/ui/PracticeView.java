@@ -670,10 +670,15 @@ public class PracticeView extends Composite<Div> implements HasDynamicTitle {
     private Div slotsPanel() {
         Div panel = new Div();
         panel.addClassName("workspace-card");
+        panel.setId("practice-slots");
         H2 title = new H2(I18n.t("practice.slots.title"));
         Paragraph hint = new Paragraph(I18n.t("practice.slots.intro"));
         hint.addClassName("muted");
-        panel.add(title, hint, slotGrid);
+        Anchor importCsv = new Anchor(PracticeSlotCsvImportView.ROUTE, I18n.t("practice.csv.link"));
+        importCsv.addClassName("csv-import-link");
+        Div heading = new Div(new Div(title, hint), importCsv);
+        heading.addClassName("panel-heading");
+        panel.add(heading, slotGrid);
         return panel;
     }
 
